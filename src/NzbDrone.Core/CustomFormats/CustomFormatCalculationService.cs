@@ -16,6 +16,7 @@ namespace NzbDrone.Core.CustomFormats
     {
         List<CustomFormat> ParseCustomFormat(RemoteAlbum remoteAlbum, long size);
         List<CustomFormat> ParseCustomFormat(TrackFile trackFile, Artist artist);
+        List<CustomFormat> ParseCustomFormat(TrackFile trackFile, Artist artist, List<CustomFormat> allCustomFormats);
         List<CustomFormat> ParseCustomFormat(TrackFile trackFile);
         List<CustomFormat> ParseCustomFormat(Blocklist blocklist, Artist artist);
         List<CustomFormat> ParseCustomFormat(EntityHistory history, Artist artist);
@@ -155,50 +156,12 @@ namespace NzbDrone.Core.CustomFormats
             return matches.OrderBy(x => x.Name).ToList();
         }
 
-        private List<CustomFormat> ParseCustomFormat(TrackFile trackFile, Artist artist, List<CustomFormat> allCustomFormats)
+        public List<CustomFormat> ParseCustomFormat(TrackFile trackFile, Artist artist, List<CustomFormat> allCustomFormats)
         {
-            var releaseTitle = string.Empty;
-            var releaseGroup = trackFile.ReleaseGroup;
+            var releaseTitle = TrackFileReleaseInfo.ResolveReleaseTitle(trackFile);
+            var releaseGroup = TrackFileReleaseInfo.ResolveReleaseGroup(trackFile);
 
-            if (trackFile.SceneName.IsNotNullOrWhiteSpace())
-            {
-                _logger.Trace("Using scene name for release title: {0}", trackFile.SceneName);
-                releaseTitle = trackFile.SceneName;
-            }
-            else
-            {
-                var path = trackFile.OriginalFilePath.IsNotNullOrWhiteSpace() ? trackFile.OriginalFilePath : trackFile.Path;
-
-                if (path.IsNotNullOrWhiteSpace())
-                {
-                    releaseTitle = Path.GetFileName(path);
-
-                    // Track file names rarely carry release information (source, format,
-                    // group) — the album/release folder does. Prefer the closest ancestor
-                    // folder that parses as an album release so files without a stored
-                    // scene name (e.g. library imports from disk) still match custom formats.
-                    var parent = Path.GetDirectoryName(path);
-
-                    for (var i = 0; i < 2 && parent.IsNotNullOrWhiteSpace(); i++)
-                    {
-                        var folderName = Path.GetFileName(parent);
-
-                        if (folderName.IsNotNullOrWhiteSpace() && Parser.Parser.ParseAlbumTitle(folderName) != null)
-                        {
-                            _logger.Trace("Using folder name for release title: {0}", folderName);
-                            releaseTitle = folderName;
-                            break;
-                        }
-
-                        parent = Path.GetDirectoryName(parent);
-                    }
-                }
-            }
-
-            if (releaseGroup.IsNullOrWhiteSpace())
-            {
-                releaseGroup = Parser.Parser.ParseReleaseGroup(releaseTitle);
-            }
+            _logger.Trace("Using release title for format matching: {0}", releaseTitle);
 
             var albumInfo = new ParsedAlbumInfo
             {

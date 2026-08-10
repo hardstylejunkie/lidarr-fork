@@ -50,11 +50,18 @@ namespace Lidarr.Api.V1.Albums
 
             FetchAndLinkAlbumStatistics(resource);
             MapCoversToLocal(resource);
+            EnrichAlbumResources(new List<AlbumResource> { resource });
 
             return resource;
         }
 
-        protected List<AlbumResource> MapToResource(List<Album> albums, bool includeArtist)
+        // Hook for derived controllers to graft additional per-album data (e.g.
+        // track-file quality/custom-format aggregates) onto mapped resources.
+        protected virtual void EnrichAlbumResources(List<AlbumResource> resources)
+        {
+        }
+
+        protected List<AlbumResource> MapToResource(List<Album> albums, bool includeArtist, bool enrichFromFiles = false)
         {
             var result = albums.ToResource();
 
@@ -75,6 +82,11 @@ namespace Lidarr.Api.V1.Albums
             var artistStats = _artistStatisticsService.ArtistStatistics();
             LinkArtistStatistics(result, artistStats);
             MapCoversToLocal(result.ToArray());
+
+            if (enrichFromFiles)
+            {
+                EnrichAlbumResources(result);
+            }
 
             return result;
         }

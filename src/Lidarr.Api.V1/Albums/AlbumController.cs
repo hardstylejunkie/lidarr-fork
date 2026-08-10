@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using FluentValidation;
+using Lidarr.Api.V1.CustomFormats;
 using Lidarr.Http;
 using Lidarr.Http.REST.Attributes;
 using Microsoft.AspNetCore.Mvc;
@@ -33,11 +34,13 @@ namespace Lidarr.Api.V1.Albums
         protected readonly IArtistService _artistService;
         protected readonly IReleaseService _releaseService;
         protected readonly IAddAlbumService _addAlbumService;
+        protected readonly IAlbumFileSummaryService _albumFileSummaryService;
 
         public AlbumController(IArtistService artistService,
                            IAlbumService albumService,
                            IAddAlbumService addAlbumService,
                            IReleaseService releaseService,
+                           IAlbumFileSummaryService albumFileSummaryService,
                            IArtistStatisticsService artistStatisticsService,
                            IMapCoversToLocal coverMapper,
                            IUpgradableSpecification upgradableSpecification,
@@ -57,6 +60,7 @@ namespace Lidarr.Api.V1.Albums
             _artistService = artistService;
             _releaseService = releaseService;
             _addAlbumService = addAlbumService;
+            _albumFileSummaryService = albumFileSummaryService;
 
             PostValidator.RuleFor(s => s.ForeignAlbumId).NotEmpty().SetValidator(albumExistsValidator);
             PostValidator.RuleFor(s => s.Artist).NotNull();
@@ -116,7 +120,7 @@ namespace Lidarr.Api.V1.Albums
 
             if (artistId.HasValue)
             {
-                return MapToResource(_albumService.GetAlbumsByArtist(artistId.Value), false);
+                return MapToResource(_albumService.GetAlbumsByArtist(artistId.Value), false, true);
             }
 
             if (foreignAlbumId.IsNotNullOrWhiteSpace())
@@ -130,15 +134,40 @@ namespace Lidarr.Api.V1.Albums
 
                 if (includeAllArtistAlbums)
                 {
-                    return MapToResource(_albumService.GetAlbumsByArtist(album.ArtistId), false);
+                    return MapToResource(_albumService.GetAlbumsByArtist(album.ArtistId), false, true);
                 }
                 else
                 {
-                    return MapToResource(new List<Album> { album }, false);
+                    return MapToResource(new List<Album> { album }, false, true);
                 }
             }
 
-            return MapToResource(_albumService.GetAlbums(albumIds), false);
+            return MapToResource(_albumService.GetAlbums(albumIds), false, true);
+        }
+
+        // Attach track-file aggregates (quality / release group / custom formats)
+        // per artist: one files query + one custom-format parse pass per artist.
+        // Intentionally not run for the unfiltered all-albums fetch.
+        protected override void EnrichAlbumResources(List<AlbumResource> resources)
+        {
+            foreach (var artistGroup in resources.GroupBy(r => r.ArtistId))
+            {
+                var artist = _artistService.GetArtist(artistGroup.Key);
+                var summaries = _albumFileSummaryService.GetSummariesByArtist(artist);
+
+                foreach (var resource in artistGroup)
+                {
+                    if (summaries.TryGetValue(resource.Id, out var summary))
+                    {
+                        resource.Quality = summary.Quality;
+                        resource.QualityWeight = summary.QualityWeight;
+                        resource.QualityCutoffNotMet = summary.QualityCutoffNotMet;
+                        resource.ReleaseGroup = summary.ReleaseGroup;
+                        resource.CustomFormats = summary.CustomFormats.ToResource(false);
+                        resource.CustomFormatScore = summary.CustomFormatScore;
+                    }
+                }
+            }
         }
 
         [RestPostById]

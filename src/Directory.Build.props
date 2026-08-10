@@ -74,7 +74,7 @@
     <Copyright>Copyright 2017-$([System.DateTime]::Now.ToString('yyyy')) lidarr.audio (GNU General Public v3)</Copyright>
 
     <!-- Should be replaced by CI -->
-    <AssemblyVersion>3.1.0.9000</AssemblyVersion>
+    <AssemblyVersion>3.1.0.9002</AssemblyVersion>
     <AssemblyConfiguration>homelab</AssemblyConfiguration>
     <NeutralLanguage>en</NeutralLanguage>
 

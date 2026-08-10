@@ -1,0 +1,54 @@
+using System.IO;
+using NzbDrone.Common.Extensions;
+
+namespace NzbDrone.Core.MediaFiles
+{
+    public static class TrackFileReleaseInfo
+    {
+        // Track file names rarely carry release information (source, format, group) —
+        // the album/release folder does. Prefer the closest ancestor folder that
+        // parses as an album release so files without a stored scene name (e.g.
+        // library imports from disk) still expose their release details.
+        public static string ResolveReleaseTitle(TrackFile trackFile)
+        {
+            if (trackFile.SceneName.IsNotNullOrWhiteSpace())
+            {
+                return trackFile.SceneName;
+            }
+
+            var path = trackFile.OriginalFilePath.IsNotNullOrWhiteSpace() ? trackFile.OriginalFilePath : trackFile.Path;
+
+            if (path.IsNullOrWhiteSpace())
+            {
+                return string.Empty;
+            }
+
+            var releaseTitle = Path.GetFileName(path);
+            var parent = Path.GetDirectoryName(path);
+
+            for (var i = 0; i < 2 && parent.IsNotNullOrWhiteSpace(); i++)
+            {
+                var folderName = Path.GetFileName(parent);
+
+                if (folderName.IsNotNullOrWhiteSpace() && Parser.Parser.ParseAlbumTitle(folderName) != null)
+                {
+                    return folderName;
+                }
+
+                parent = Path.GetDirectoryName(parent);
+            }
+
+            return releaseTitle;
+        }
+
+        public static string ResolveReleaseGroup(TrackFile trackFile)
+        {
+            if (trackFile.ReleaseGroup.IsNotNullOrWhiteSpace())
+            {
+                return trackFile.ReleaseGroup;
+            }
+
+            return Parser.Parser.ParseReleaseGroup(ResolveReleaseTitle(trackFile));
+        }
+    }
+}

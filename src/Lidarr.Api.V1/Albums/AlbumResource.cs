@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Serialization;
 using Lidarr.Api.V1.Artist;
+using Lidarr.Api.V1.CustomFormats;
 using Lidarr.Http.REST;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Core.MediaCover;
 using NzbDrone.Core.Music;
+using NzbDrone.Core.Qualities;
 using Swashbuckle.AspNetCore.Annotations;
 
 namespace Lidarr.Api.V1.Albums
@@ -37,6 +39,15 @@ namespace Lidarr.Api.V1.Albums
         public AlbumStatisticsResource Statistics { get; set; }
         public AddAlbumOptions AddOptions { get; set; }
         public string RemoteCover { get; set; }
+
+        // Aggregated from the album's track files (weakest file wins for quality
+        // and score); populated for artist-scoped and small album fetches only.
+        public QualityModel Quality { get; set; }
+        public int? QualityWeight { get; set; }
+        public bool QualityCutoffNotMet { get; set; }
+        public string ReleaseGroup { get; set; }
+        public List<CustomFormatResource> CustomFormats { get; set; }
+        public int? CustomFormatScore { get; set; }
 
         // Hiding this so people don't think its usable (only used to set the initial state)
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
