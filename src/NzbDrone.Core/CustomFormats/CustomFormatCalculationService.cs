@@ -158,21 +158,46 @@ namespace NzbDrone.Core.CustomFormats
         private List<CustomFormat> ParseCustomFormat(TrackFile trackFile, Artist artist, List<CustomFormat> allCustomFormats)
         {
             var releaseTitle = string.Empty;
+            var releaseGroup = trackFile.ReleaseGroup;
 
             if (trackFile.SceneName.IsNotNullOrWhiteSpace())
             {
                 _logger.Trace("Using scene name for release title: {0}", trackFile.SceneName);
                 releaseTitle = trackFile.SceneName;
             }
-            else if (trackFile.OriginalFilePath.IsNotNullOrWhiteSpace())
+            else
             {
-                _logger.Trace("Using original file path for release title: {0}", Path.GetFileName(trackFile.OriginalFilePath));
-                releaseTitle = Path.GetFileName(trackFile.OriginalFilePath);
+                var path = trackFile.OriginalFilePath.IsNotNullOrWhiteSpace() ? trackFile.OriginalFilePath : trackFile.Path;
+
+                if (path.IsNotNullOrWhiteSpace())
+                {
+                    releaseTitle = Path.GetFileName(path);
+
+                    // Track file names rarely carry release information (source, format,
+                    // group) — the album/release folder does. Prefer the closest ancestor
+                    // folder that parses as an album release so files without a stored
+                    // scene name (e.g. library imports from disk) still match custom formats.
+                    var parent = Path.GetDirectoryName(path);
+
+                    for (var i = 0; i < 2 && parent.IsNotNullOrWhiteSpace(); i++)
+                    {
+                        var folderName = Path.GetFileName(parent);
+
+                        if (folderName.IsNotNullOrWhiteSpace() && Parser.Parser.ParseAlbumTitle(folderName) != null)
+                        {
+                            _logger.Trace("Using folder name for release title: {0}", folderName);
+                            releaseTitle = folderName;
+                            break;
+                        }
+
+                        parent = Path.GetDirectoryName(parent);
+                    }
+                }
             }
-            else if (trackFile.Path.IsNotNullOrWhiteSpace())
+
+            if (releaseGroup.IsNullOrWhiteSpace())
             {
-                _logger.Trace("Using path for release title: {0}", Path.GetFileName(trackFile.Path));
-                releaseTitle = Path.GetFileName(trackFile.Path);
+                releaseGroup = Parser.Parser.ParseReleaseGroup(releaseTitle);
             }
 
             var albumInfo = new ParsedAlbumInfo
@@ -180,7 +205,7 @@ namespace NzbDrone.Core.CustomFormats
                 ArtistName = artist.Name,
                 ReleaseTitle = releaseTitle,
                 Quality = trackFile.Quality,
-                ReleaseGroup = trackFile.ReleaseGroup
+                ReleaseGroup = releaseGroup
             };
 
             var input = new CustomFormatInput
