@@ -1,17 +1,21 @@
 import PropTypes from 'prop-types';
 import React, { Component } from 'react';
+import AlbumFormats from 'Album/AlbumFormats';
 import AlbumSearchCellConnector from 'Album/AlbumSearchCellConnector';
 import AlbumTitleLink from 'Album/AlbumTitleLink';
+import TrackQuality from 'Album/TrackQuality';
 import Label from 'Components/Label';
 import MonitorToggleButton from 'Components/MonitorToggleButton';
 import StarRating from 'Components/StarRating';
 import RelativeDateCellConnector from 'Components/Table/Cells/RelativeDateCellConnector';
 import TableRowCell from 'Components/Table/Cells/TableRowCell';
 import TableRow from 'Components/Table/TableRow';
-import { kinds, sizes } from 'Helpers/Props';
+import Tooltip from 'Components/Tooltip/Tooltip';
+import { kinds, sizes, tooltipPositions } from 'Helpers/Props';
 import formatTimeSpan from 'Utilities/Date/formatTimeSpan';
 import isAfter from 'Utilities/Date/isAfter';
 import formatBytes from 'Utilities/Number/formatBytes';
+import formatCustomFormatScore from 'Utilities/Number/formatCustomFormatScore';
 import translate from 'Utilities/String/translate';
 import styles from './AlbumRow.css';
 
@@ -87,6 +91,11 @@ class AlbumRow extends Component {
       isSaving,
       artistMonitored,
       foreignAlbumId,
+      quality,
+      qualityCutoffNotMet,
+      releaseGroup,
+      customFormats,
+      customFormatScore,
       columns
     } = this.props;
 
@@ -212,6 +221,61 @@ class AlbumRow extends Component {
               );
             }
 
+            if (name === 'quality') {
+              return (
+                <TableRowCell
+                  key={name}
+                  className={styles.quality}
+                >
+                  {
+                    quality ?
+                      <TrackQuality
+                        quality={quality}
+                        isCutoffNotMet={qualityCutoffNotMet}
+                      /> :
+                      null
+                  }
+                </TableRowCell>
+              );
+            }
+
+            if (name === 'releaseGroup') {
+              return (
+                <TableRowCell
+                  key={name}
+                  className={styles.releaseGroup}
+                >
+                  {releaseGroup}
+                </TableRowCell>
+              );
+            }
+
+            if (name === 'customFormats') {
+              return (
+                <TableRowCell key={name}>
+                  <AlbumFormats formats={customFormats} />
+                </TableRowCell>
+              );
+            }
+
+            if (name === 'customFormatScore') {
+              return (
+                <TableRowCell
+                  key={name}
+                  className={styles.customFormatScore}
+                >
+                  <Tooltip
+                    anchor={formatCustomFormatScore(
+                      customFormatScore,
+                      customFormats.length
+                    )}
+                    tooltip={<AlbumFormats formats={customFormats} />}
+                    position={tooltipPositions.LEFT}
+                  />
+                </TableRowCell>
+              );
+            }
+
             if (name === 'status') {
               return (
                 <TableRowCell
@@ -266,6 +330,11 @@ AlbumRow.propTypes = {
   artistMonitored: PropTypes.bool.isRequired,
   statistics: PropTypes.object.isRequired,
   mediaInfo: PropTypes.object,
+  quality: PropTypes.object,
+  qualityCutoffNotMet: PropTypes.bool,
+  releaseGroup: PropTypes.string,
+  customFormats: PropTypes.arrayOf(PropTypes.object),
+  customFormatScore: PropTypes.number,
   columns: PropTypes.arrayOf(PropTypes.object).isRequired,
   onMonitorAlbumPress: PropTypes.func.isRequired
 };
@@ -275,7 +344,8 @@ AlbumRow.defaultProps = {
     trackCount: 0,
     trackFileCount: 0,
     totalTrackCount: 0
-  }
+  },
+  customFormats: []
 };
 
 export default AlbumRow;

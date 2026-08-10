@@ -1,5 +1,7 @@
 import ModelBase from 'App/ModelBase';
 import Artist from 'Artist/Artist';
+import { QualityModel } from 'Quality/Quality';
+import CustomFormat from 'typings/CustomFormat';
 
 export interface Statistics {
   trackCount: number;
@@ -22,6 +24,12 @@ interface Album extends ModelBase {
   statistics: Statistics;
   lastSearchTime?: string;
   isSaving?: boolean;
+  quality?: QualityModel;
+  qualityWeight?: number;
+  qualityCutoffNotMet?: boolean;
+  releaseGroup?: string;
+  customFormats?: CustomFormat[];
+  customFormatScore?: number;
 }
 
 export default Album;

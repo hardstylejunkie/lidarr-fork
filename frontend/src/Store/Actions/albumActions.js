@@ -49,6 +49,15 @@ export const defaultState = {
     },
     releaseDate: function({ releaseDate }) {
       return releaseDate || '0';
+    },
+    quality: function(item) {
+      return item.qualityWeight || 0;
+    },
+    releaseGroup: function(item) {
+      return (item.releaseGroup || '').toLocaleLowerCase();
+    },
+    customFormatScore: function(item) {
+      return item.customFormatScore || 0;
     }
   },
 
@@ -103,6 +112,29 @@ export const defaultState = {
     {
       name: 'rating',
       label: () => translate('Rating'),
+      isSortable: true,
+      isVisible: true
+    },
+    {
+      name: 'quality',
+      label: () => translate('Quality'),
+      isSortable: true,
+      isVisible: true
+    },
+    {
+      name: 'releaseGroup',
+      label: () => translate('ReleaseGroup'),
+      isSortable: true,
+      isVisible: true
+    },
+    {
+      name: 'customFormats',
+      label: () => translate('Formats'),
+      isVisible: false
+    },
+    {
+      name: 'customFormatScore',
+      label: () => translate('CustomFormatScore'),
       isSortable: true,
       isVisible: true
     },

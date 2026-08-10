@@ -13,6 +13,7 @@ export interface TrackFile extends ModelBase {
   releaseGroup: string;
   quality: QualityModel;
   customFormats: CustomFormat[];
+  customFormatScore: number;
   indexerFlags: number;
   mediaInfo: MediaInfo;
   qualityCutoffNotMet: boolean;
