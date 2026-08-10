@@ -1,0 +1,79 @@
+name: fork-sync-build
+
+on:
+  push:
+    branches: [homelab]
+  schedule:
+    - cron: '0 6 * * 1'   # weekly upstream sync, Mondays 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: fork-build
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    # Merge upstream/develop into homelab on scheduled/manual runs.
+    # A conflict fails this job loudly — resolve locally and push.
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: homelab
+          fetch-depth: 0
+      - name: Merge upstream/develop
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/Lidarr/Lidarr.git
+          git fetch upstream develop
+          git merge --no-edit upstream/develop
+          git push origin homelab
+
+  build:
+    needs: [sync]
+    if: always() && (needs.sync.result == 'success' || needs.sync.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: homelab
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Build backend + frontend + package (linux-musl-x64)
+        run: |
+          export LIDARRVERSION="3.1.0.$((9000 + GITHUB_RUN_NUMBER))"
+          export BUILD_SOURCEBRANCHNAME=homelab
+          echo "LIDARRVERSION=$LIDARRVERSION" >> "$GITHUB_ENV"
+          bash build.sh --backend --frontend --packages -f net8.0 -r linux-musl-x64
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: _artifacts/linux-musl-x64/net8.0
+          file: .github/docker/Dockerfile
+          push: true
+          build-args: |
+            VERSION=${{ env.LIDARRVERSION }}
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/lidarr-fork:latest
+            ghcr.io/${{ github.repository_owner }}/lidarr-fork:${{ env.LIDARRVERSION }}
