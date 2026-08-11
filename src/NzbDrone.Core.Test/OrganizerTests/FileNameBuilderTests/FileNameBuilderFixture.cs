@@ -584,6 +584,79 @@ namespace NzbDrone.Core.Test.OrganizerTests.FileNameBuilderTests
         }
 
         [Test]
+        public void should_replace_release_disambiguation_title_cased()
+        {
+            _release.Disambiguation = "deluxe edition";
+            _namingConfig.StandardTrackFormat = "{Album Title}{ [Release Disambiguation]}";
+
+            Subject.BuildTrackFileName(new List<Track> { _track1 }, _artist, _album, _trackFile)
+                   .Should().Be("Hybrid Theory [Deluxe Edition]");
+        }
+
+        [Test]
+        public void should_omit_release_disambiguation_and_affixes_when_empty()
+        {
+            _release.Disambiguation = null;
+            _namingConfig.StandardTrackFormat = "{Album Title}{ [Release Disambiguation]}";
+
+            Subject.BuildTrackFileName(new List<Track> { _track1 }, _artist, _album, _trackFile)
+                   .Should().Be("Hybrid Theory");
+        }
+
+        [Test]
+        public void should_replace_medium_short_with_web_for_digital_media()
+        {
+            _medium.Format = "Digital Media";
+            _namingConfig.StandardTrackFormat = "[{Medium Short}]";
+
+            Subject.BuildTrackFileName(new List<Track> { _track1 }, _artist, _album, _trackFile)
+                   .Should().Be("[WEB]");
+        }
+
+        [Test]
+        public void should_pass_medium_short_through_for_cd()
+        {
+            _medium.Format = "CD";
+            _namingConfig.StandardTrackFormat = "[{Medium Short}]";
+
+            Subject.BuildTrackFileName(new List<Track> { _track1 }, _artist, _album, _trackFile)
+                   .Should().Be("[CD]");
+        }
+
+        [Test]
+        public void should_append_bit_depth_to_quality_depth_token()
+        {
+            _trackFile.Quality = new QualityModel(Quality.FLAC);
+            _trackFile.MediaInfo.AudioBits = 16;
+            _namingConfig.StandardTrackFormat = "{Quality Depth}";
+
+            Subject.BuildTrackFileName(new List<Track> { _track1 }, _artist, _album, _trackFile)
+                   .Should().Be("FLAC 16bit");
+        }
+
+        [Test]
+        public void should_not_double_append_bit_depth_when_quality_title_carries_it()
+        {
+            _trackFile.Quality = new QualityModel(Quality.FLAC_24);
+            _trackFile.MediaInfo.AudioBits = 24;
+            _namingConfig.StandardTrackFormat = "{Quality Depth}";
+
+            Subject.BuildTrackFileName(new List<Track> { _track1 }, _artist, _album, _trackFile)
+                   .Should().Be("FLAC 24bit");
+        }
+
+        [Test]
+        public void should_fall_back_to_quality_title_when_media_info_missing()
+        {
+            _trackFile.Quality = new QualityModel(Quality.FLAC);
+            _trackFile.MediaInfo = null;
+            _namingConfig.StandardTrackFormat = "{Quality Depth}";
+
+            Subject.BuildTrackFileName(new List<Track> { _track1 }, _artist, _album, _trackFile)
+                   .Should().Be("FLAC");
+        }
+
+        [Test]
         public void should_be_able_to_use_original_title()
         {
             _artist.Name = "Linkin Park";

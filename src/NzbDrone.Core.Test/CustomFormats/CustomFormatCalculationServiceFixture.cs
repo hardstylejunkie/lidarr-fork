@@ -103,5 +103,28 @@ namespace NzbDrone.Core.Test.CustomFormats
 
             Subject.ParseCustomFormat(trackFile, _artist).Should().BeEquivalentTo(new List<CustomFormat> { format });
         }
+
+        [Test]
+        public void should_treat_norlsgroup_folder_placeholder_as_no_release_group()
+        {
+            var format = new CustomFormat("Has Release Group", new ReleaseGroupSpecification { Value = @".+" });
+            GivenFormats(format);
+
+            var trackFile = DiskScannedFile("/data/media/music/Kenny Chesney/Kenny Chesney - I Will Stand (1997) [CD][FLAC]-NoRlsGroup/01 - Kenny Chesney - I Will Stand - From Hillbilly Heaven to Honky Tonk Hell.flac");
+
+            Subject.ParseCustomFormat(trackFile, _artist).Should().BeEmpty();
+        }
+
+        [Test]
+        public void should_treat_stored_norlsgroup_placeholder_as_no_release_group()
+        {
+            var format = new CustomFormat("Has Release Group", new ReleaseGroupSpecification { Value = @".+" });
+            GivenFormats(format);
+
+            var trackFile = DiskScannedFile("/data/media/music/2Pac/Loose Tracks/01 - 2Pac - Changes.flac");
+            trackFile.ReleaseGroup = "NoRlsGroup";
+
+            Subject.ParseCustomFormat(trackFile, _artist).Should().BeEmpty();
+        }
     }
 }

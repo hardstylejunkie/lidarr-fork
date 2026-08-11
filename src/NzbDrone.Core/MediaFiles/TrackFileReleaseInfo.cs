@@ -43,12 +43,19 @@ namespace NzbDrone.Core.MediaFiles
 
         public static string ResolveReleaseGroup(TrackFile trackFile)
         {
-            if (trackFile.ReleaseGroup.IsNotNullOrWhiteSpace())
+            var releaseGroup = trackFile.ReleaseGroup.IsNotNullOrWhiteSpace()
+                ? trackFile.ReleaseGroup
+                : Parser.Parser.ParseReleaseGroup(ResolveReleaseTitle(trackFile));
+
+            // Legacy library convention: a literal "NoRlsGroup" suffix documents that no
+            // release group is known — treat it as absent so those files score No-RlsGroup
+            // and stay eligible for upgrades.
+            if ("NoRlsGroup".Equals(releaseGroup, System.StringComparison.OrdinalIgnoreCase))
             {
-                return trackFile.ReleaseGroup;
+                return null;
             }
 
-            return Parser.Parser.ParseReleaseGroup(ResolveReleaseTitle(trackFile));
+            return releaseGroup;
         }
     }
 }

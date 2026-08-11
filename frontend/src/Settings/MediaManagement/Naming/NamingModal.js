@@ -91,6 +91,7 @@ const albumTokens = [
   { token: '{Album CleanTitleThe}', example: 'Album Title, The' },
   { token: '{Album Type}', example: 'Album Type' },
   { token: '{Album Disambiguation}', example: 'Disambiguation' },
+  { token: '{Release Disambiguation}', example: 'Deluxe Edition' },
   { token: '{Album Genre}', example: 'Rock' },
   { token: '{Album MbId}', example: '082c6aff-a7cc-36e0-a960-35a578ecd937' }
 ];
@@ -102,7 +103,8 @@ const mediumTokens = [
 
 const mediumFormatTokens = [
   { token: '{Medium Name}', example: 'First Medium' },
-  { token: '{Medium Format}', example: 'CD' }
+  { token: '{Medium Format}', example: 'CD' },
+  { token: '{Medium Short}', example: 'WEB' }
 ];
 
 const trackTokens = [
@@ -129,7 +131,8 @@ const trackArtistTokens = [
 
 const qualityTokens = [
   { token: '{Quality Full}', example: 'FLAC Proper' },
-  { token: '{Quality Title}', example: 'FLAC' }
+  { token: '{Quality Title}', example: 'FLAC' },
+  { token: '{Quality Depth}', example: 'FLAC 16bit' }
 ];
 
 const mediaInfoTokens = [

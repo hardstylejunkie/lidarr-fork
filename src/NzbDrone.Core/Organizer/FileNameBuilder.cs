@@ -125,6 +125,7 @@ namespace NzbDrone.Core.Organizer
                 AddArtistTokens(tokenHandlers, artist);
                 AddAlbumTokens(tokenHandlers, album);
                 AddMediumTokens(tokenHandlers, tracks.First().AlbumRelease.Value.Media.SingleOrDefault(m => m.Number == tracks.First().MediumNumber));
+                AddReleaseTokens(tokenHandlers, tracks.First().AlbumRelease.Value);
                 AddTrackTokens(tokenHandlers, tracks, artist);
                 AddTrackTitlePlaceholderTokens(tokenHandlers);
                 AddTrackFileTokens(tokenHandlers, trackFile);
@@ -346,6 +347,14 @@ namespace NzbDrone.Core.Organizer
         {
             tokenHandlers["{Medium Name}"] = m => medium.Name;
             tokenHandlers["{Medium Format}"] = m => medium.Format;
+            tokenHandlers["{Medium Short}"] = m => medium.Format == "Digital Media" ? "WEB" : medium.Format;
+        }
+
+        private void AddReleaseTokens(Dictionary<string, Func<TokenMatch, string>> tokenHandlers, AlbumRelease release)
+        {
+            tokenHandlers["{Release Disambiguation}"] = m => release.Disambiguation.IsNotNullOrWhiteSpace()
+                ? CultureInfo.InvariantCulture.TextInfo.ToTitleCase(release.Disambiguation)
+                : string.Empty;
         }
 
         private void AddTrackTokens(Dictionary<string, Func<TokenMatch, string>> tokenHandlers, List<Track> tracks, Artist artist)
@@ -387,10 +396,15 @@ namespace NzbDrone.Core.Organizer
         {
             var qualityTitle = _qualityDefinitionService.Get(trackFile.Quality.Quality).Title;
             var qualityProper = GetQualityProper(trackFile.Quality);
+            var audioBits = trackFile.MediaInfo?.AudioBits ?? 0;
+            var qualityDepth = audioBits > 0 && !qualityTitle.Contains("bit", StringComparison.OrdinalIgnoreCase)
+                ? string.Format("{0} {1}bit", qualityTitle, audioBits)
+                : qualityTitle;
 
             // var qualityReal = GetQualityReal(artist, trackFile.Quality);
             tokenHandlers["{Quality Full}"] = m => string.Format("{0}", qualityTitle);
             tokenHandlers["{Quality Title}"] = m => qualityTitle;
+            tokenHandlers["{Quality Depth}"] = m => qualityDepth;
             tokenHandlers["{Quality Proper}"] = m => qualityProper;
 
             // tokenHandlers["{Quality Real}"] = m => qualityReal;
