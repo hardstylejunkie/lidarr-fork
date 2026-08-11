@@ -121,6 +121,73 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Identification
             DistanceCalculator.AlbumReleaseDistance(localTracks, release, mapping).NormalizedDistance().Should().Be(0.0);
         }
 
+        [TestCase("Artist-Album-WEB-FLAC-2020-GROUP", "Digital Media")]
+        [TestCase("Artist.Album.2009.WEB.FLAC.24-bit.44.1kHz-GRP", "Digital Media")]
+        [TestCase("Artist-Album-CD-FLAC-2020-FORSAKEN", "CD")]
+        [TestCase("Artist-Album-HDCD-FLAC-1998-GRP", "CD")]
+        [TestCase("Artist_Album-2LP-(US)-24BIT-FLAC-2001-GRP", "Vinyl")]
+        [TestCase("Artist - Album (2020) [WEB][FLAC]-GRP", "Digital Media")]
+        [TestCase("Artist - Album (2020)", null)]
+        public void should_extract_media_source_hint_from_release_title(string title, string expected)
+        {
+            var tracks = GivenTracks(1);
+            var release = GivenAlbumRelease("album", tracks);
+            var localTracks = GivenLocalTracks(tracks, release);
+            localTracks[0].DownloadClientAlbumInfo = new ParsedAlbumInfo { ReleaseTitle = title };
+
+            DistanceCalculator.GetMediaSourceHint(localTracks).Should().Be(expected);
+        }
+
+        [Test]
+        public void should_use_folder_title_for_source_hint_when_download_info_missing()
+        {
+            var tracks = GivenTracks(1);
+            var release = GivenAlbumRelease("album", tracks);
+            var localTracks = GivenLocalTracks(tracks, release);
+            localTracks[0].FolderAlbumInfo = new ParsedAlbumInfo { ReleaseTitle = "Artist - Album (2020) [CD][FLAC]-GRP" };
+
+            DistanceCalculator.GetMediaSourceHint(localTracks).Should().Be("CD");
+        }
+
+        [Test]
+        public void should_penalize_release_media_not_matching_source_hint()
+        {
+            var tracks = GivenTracks(3);
+            var release = GivenAlbumRelease("album", tracks);
+            release.Media.ForEach(x => x.Format = "CD");
+            var localTracks = GivenLocalTracks(tracks, release);
+            localTracks.ForEach(x => x.DownloadClientAlbumInfo = new ParsedAlbumInfo { ReleaseTitle = "artist-album-WEB-FLAC-2020-GRP" });
+            var mapping = GivenMapping(localTracks, tracks);
+
+            DistanceCalculator.AlbumReleaseDistance(localTracks, release, mapping).NormalizedDistance().Should().NotBe(0.0);
+        }
+
+        [Test]
+        public void should_not_penalize_release_media_matching_source_hint()
+        {
+            var tracks = GivenTracks(3);
+            var release = GivenAlbumRelease("album", tracks);
+            release.Media.ForEach(x => x.Format = "Digital Media");
+            var localTracks = GivenLocalTracks(tracks, release);
+            localTracks.ForEach(x => x.DownloadClientAlbumInfo = new ParsedAlbumInfo { ReleaseTitle = "artist-album-WEB-FLAC-2020-GRP" });
+            var mapping = GivenMapping(localTracks, tracks);
+
+            DistanceCalculator.AlbumReleaseDistance(localTracks, release, mapping).NormalizedDistance().Should().Be(0.0);
+        }
+
+        [Test]
+        public void should_treat_hdcd_release_as_matching_cd_hint()
+        {
+            var tracks = GivenTracks(3);
+            var release = GivenAlbumRelease("album", tracks);
+            release.Media.ForEach(x => x.Format = "HDCD");
+            var localTracks = GivenLocalTracks(tracks, release);
+            localTracks.ForEach(x => x.DownloadClientAlbumInfo = new ParsedAlbumInfo { ReleaseTitle = "artist-album-CD-FLAC-1998-GRP" });
+            var mapping = GivenMapping(localTracks, tracks);
+
+            DistanceCalculator.AlbumReleaseDistance(localTracks, release, mapping).NormalizedDistance().Should().Be(0.0);
+        }
+
         [Test]
         public void test_incomplete_album()
         {

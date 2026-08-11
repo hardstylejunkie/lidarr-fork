@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using NLog;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Common.Instrumentation;
@@ -79,6 +80,48 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Identification
             return dist;
         }
 
+        private static readonly Regex WebSourceRegex = new Regex(@"\b(WEB|WEBFLAC|WEBRIP)\b", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex VinylSourceRegex = new Regex(@"\b(\d?LP|VINYL)\b", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex CdSourceRegex = new Regex(@"\b(\d?CD|HDCD|CDA)\b", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+        public static string GetMediaSourceHint(List<LocalTrack> localTracks)
+        {
+            var title = localTracks.Select(x => x.DownloadClientAlbumInfo?.ReleaseTitle).FirstOrDefault(x => x.IsNotNullOrWhiteSpace()) ??
+                        localTracks.Select(x => x.FolderAlbumInfo?.ReleaseTitle).FirstOrDefault(x => x.IsNotNullOrWhiteSpace());
+
+            if (title.IsNullOrWhiteSpace())
+            {
+                return null;
+            }
+
+            if (WebSourceRegex.IsMatch(title))
+            {
+                return "Digital Media";
+            }
+
+            if (VinylSourceRegex.IsMatch(title))
+            {
+                return "Vinyl";
+            }
+
+            if (CdSourceRegex.IsMatch(title))
+            {
+                return "CD";
+            }
+
+            return null;
+        }
+
+        private static bool MediaFormatMatchesHint(string format, string hint)
+        {
+            if (format.IsNullOrWhiteSpace())
+            {
+                return false;
+            }
+
+            return hint == "Digital Media" ? format.ContainsIgnoreCase("Digital") : format.ContainsIgnoreCase(hint);
+        }
+
         public static Distance AlbumReleaseDistance(List<LocalTrack> localTracks, AlbumRelease release, TrackMapping mapping)
         {
             var dist = new Distance();
@@ -110,6 +153,16 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Identification
             if (release.Media.Select(x => x.Format).Contains("Unknown"))
             {
                 dist.Add("media_format", 1.0);
+            }
+
+            // Prefer releases whose medium matches the source named in the download or
+            // folder release title (WEB / CD / Vinyl) — tags can't tell a WEB FLAC from
+            // a CD rip, but the release name usually can.
+            var sourceHint = GetMediaSourceHint(localTracks);
+            if (sourceHint.IsNotNullOrWhiteSpace() && release.Media.Any())
+            {
+                dist.AddBool("media_source", !release.Media.Any(x => MediaFormatMatchesHint(x.Format, sourceHint)));
+                Logger.Trace("media_source: {0} vs {1}; {2}", sourceHint, string.Join(", ", release.Media.Select(x => x.Format)), dist.NormalizedDistance());
             }
 
             // Year

@@ -15,6 +15,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Identification
             { "album", 3.0 },
             { "media_count", 1.0 },
             { "media_format", 1.0 },
+            { "media_source", 1.0 },
             { "year", 1.0 },
             { "country", 0.5 },
             { "label", 0.5 },
