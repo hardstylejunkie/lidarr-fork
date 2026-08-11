@@ -23,6 +23,7 @@ namespace NzbDrone.Core.Music
         Album AddAlbum(Album newAlbum, bool doRefresh);
         Album FindById(string foreignId);
         Album FindByTitle(int artistMetadataId, string title);
+        List<Album> FindAllByTitle(int artistMetadataId, string title);
         Album FindByTitleInexact(int artistMetadataId, string title);
         List<Album> GetCandidates(int artistMetadataId, string title);
         void DeleteAlbum(int albumId, bool deleteFiles, bool addImportListExclusion = false);
@@ -95,6 +96,11 @@ namespace NzbDrone.Core.Music
         public Album FindByTitle(int artistMetadataId, string title)
         {
             return _albumRepository.FindByTitle(artistMetadataId, title);
+        }
+
+        public List<Album> FindAllByTitle(int artistMetadataId, string title)
+        {
+            return _albumRepository.FindAllByTitle(artistMetadataId, title);
         }
 
         private List<Tuple<Func<Album, string, double>, string>> AlbumScoringFunctions(string title, string cleanTitle)

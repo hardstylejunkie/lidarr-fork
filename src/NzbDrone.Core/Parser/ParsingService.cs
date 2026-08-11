@@ -151,13 +151,13 @@ namespace NzbDrone.Core.Parser
 
             if (searchCriteria != null)
             {
-                albumInfo = searchCriteria.Albums.ExclusiveOrDefault(e => e.Title == albumTitle);
+                var cleanAlbumTitle = albumTitle.CleanArtistName();
+                albumInfo = searchCriteria.Albums.ExclusiveOrDefault(e => e.Title == albumTitle || e.CleanTitle == cleanAlbumTitle);
             }
 
             if (albumInfo == null)
             {
-                // TODO: Search by Title and Year instead of just Title when matching
-                albumInfo = _albumService.FindByTitle(artist.ArtistMetadataId, parsedAlbumInfo.AlbumTitle);
+                albumInfo = DisambiguateAlbums(_albumService.FindAllByTitle(artist.ArtistMetadataId, parsedAlbumInfo.AlbumTitle), parsedAlbumInfo);
             }
 
             if (albumInfo == null)
@@ -186,6 +186,50 @@ namespace NzbDrone.Core.Parser
                 Artist = _artistService.GetArtist(artistId),
                 Albums = _albumService.GetAlbums(albumIds)
             };
+        }
+
+        private Album DisambiguateAlbums(List<Album> candidates, ParsedAlbumInfo parsedAlbumInfo)
+        {
+            if (candidates == null || candidates.Count == 0)
+            {
+                return null;
+            }
+
+            if (candidates.Count == 1)
+            {
+                return candidates[0];
+            }
+
+            // Multiple albums share the same title, most commonly an album and its
+            // identically-named lead single. A full-album release is far more likely
+            // to be the more substantial type, so prefer Album > EP > Single.
+            var ordered = candidates.OrderBy(a => GetAlbumTypePriority(a.AlbumType)).ToList();
+
+            if (GetAlbumTypePriority(ordered[0].AlbumType) < GetAlbumTypePriority(ordered[1].AlbumType))
+            {
+                _logger.Debug("Multiple albums titled '{0}' found, mapping to {1} '{0}'", parsedAlbumInfo.AlbumTitle, ordered[0].AlbumType);
+                return ordered[0];
+            }
+
+            _logger.Debug("Multiple albums titled '{0}' with the same type, unable to disambiguate", parsedAlbumInfo.AlbumTitle);
+            return null;
+        }
+
+        private static int GetAlbumTypePriority(string albumType)
+        {
+            switch (albumType?.ToLowerInvariant())
+            {
+                case "album":
+                    return 0;
+                case "ep":
+                    return 1;
+                case "single":
+                    return 2;
+                case "broadcast":
+                    return 3;
+                default:
+                    return 4;
+            }
         }
 
         private Artist GetArtist(ParsedAlbumInfo parsedAlbumInfo, SearchCriteriaBase searchCriteria)
