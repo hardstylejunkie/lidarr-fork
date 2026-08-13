@@ -635,6 +635,17 @@ namespace NzbDrone.Core.Test.OrganizerTests.FileNameBuilderTests
         }
 
         [Test]
+        public void should_resolve_release_group_from_scene_name_when_not_stored()
+        {
+            _trackFile.ReleaseGroup = null;
+            _trackFile.SceneName = "Jimmy.Buffett-Meet.Me.In.Margaritaville.The.Ultimate.Collection-2CD-FLAC-2003-DeVOiD";
+            _namingConfig.StandardTrackFormat = "{Release Group}";
+
+            Subject.BuildTrackFileName(new List<Track> { _track1 }, _artist, _album, _trackFile)
+                   .Should().Be("DeVOiD");
+        }
+
+        [Test]
         public void should_keep_unknown_medium_short_when_no_source_in_release_title()
         {
             _medium.Format = "Unknown";

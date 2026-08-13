@@ -409,7 +409,14 @@ namespace NzbDrone.Core.Organizer
         {
             tokenHandlers["{Original Title}"] = m => GetOriginalTitle(trackFile);
             tokenHandlers["{Original Filename}"] = m => GetOriginalFileName(trackFile);
-            tokenHandlers["{Release Group}"] = m => trackFile.ReleaseGroup.IsNullOrWhiteSpace() ? m.DefaultValue("Lidarr") : Truncate(trackFile.ReleaseGroup, m.CustomFormat);
+            tokenHandlers["{Release Group}"] = m =>
+            {
+                // Same stored-else-parse resolver the CF scoring and album aggregates use,
+                // so the folder name agrees with what the UI reports.
+                var releaseGroup = TrackFileReleaseInfo.ResolveReleaseGroup(trackFile);
+
+                return releaseGroup.IsNullOrWhiteSpace() ? m.DefaultValue("Lidarr") : Truncate(releaseGroup, m.CustomFormat);
+            };
         }
 
         private void AddQualityTokens(Dictionary<string, Func<TokenMatch, string>> tokenHandlers, Artist artist, TrackFile trackFile)
