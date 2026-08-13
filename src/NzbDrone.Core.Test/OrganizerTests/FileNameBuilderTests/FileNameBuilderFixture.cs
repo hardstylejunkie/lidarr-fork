@@ -624,6 +624,28 @@ namespace NzbDrone.Core.Test.OrganizerTests.FileNameBuilderTests
         }
 
         [Test]
+        public void should_fall_back_to_release_title_source_when_medium_format_unknown()
+        {
+            _medium.Format = "Unknown";
+            _trackFile.SceneName = "Redferrin-Been_There_Done_That-24BIT-WEB-FLAC-2026-ENRiCH";
+            _namingConfig.StandardTrackFormat = "[{Medium Short}]";
+
+            Subject.BuildTrackFileName(new List<Track> { _track1 }, _artist, _album, _trackFile)
+                   .Should().Be("[WEB]");
+        }
+
+        [Test]
+        public void should_keep_unknown_medium_short_when_no_source_in_release_title()
+        {
+            _medium.Format = "Unknown";
+            _trackFile.SceneName = "Redferrin-Been There Done That-2026-FLAC";
+            _namingConfig.StandardTrackFormat = "[{Medium Short}]";
+
+            Subject.BuildTrackFileName(new List<Track> { _track1 }, _artist, _album, _trackFile)
+                   .Should().Be("[Unknown]");
+        }
+
+        [Test]
         public void should_append_bit_depth_to_quality_depth_token()
         {
             _trackFile.Quality = new QualityModel(Quality.FLAC);

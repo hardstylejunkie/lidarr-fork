@@ -89,6 +89,11 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Identification
             var title = localTracks.Select(x => x.DownloadClientAlbumInfo?.ReleaseTitle).FirstOrDefault(x => x.IsNotNullOrWhiteSpace()) ??
                         localTracks.Select(x => x.FolderAlbumInfo?.ReleaseTitle).FirstOrDefault(x => x.IsNotNullOrWhiteSpace());
 
+            return GetMediaSourceHint(title);
+        }
+
+        public static string GetMediaSourceHint(string title)
+        {
             if (title.IsNullOrWhiteSpace())
             {
                 return null;

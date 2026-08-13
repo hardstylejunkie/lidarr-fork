@@ -12,6 +12,7 @@ using NzbDrone.Common.EnsureThat;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Core.CustomFormats;
 using NzbDrone.Core.MediaFiles;
+using NzbDrone.Core.MediaFiles.TrackImport.Identification;
 using NzbDrone.Core.Music;
 using NzbDrone.Core.Qualities;
 
@@ -124,7 +125,7 @@ namespace NzbDrone.Core.Organizer
 
                 AddArtistTokens(tokenHandlers, artist);
                 AddAlbumTokens(tokenHandlers, album);
-                AddMediumTokens(tokenHandlers, tracks.First().AlbumRelease.Value.Media.SingleOrDefault(m => m.Number == tracks.First().MediumNumber));
+                AddMediumTokens(tokenHandlers, tracks.First().AlbumRelease.Value.Media.SingleOrDefault(m => m.Number == tracks.First().MediumNumber), trackFile);
                 AddReleaseTokens(tokenHandlers, tracks.First().AlbumRelease.Value);
                 AddTrackTokens(tokenHandlers, tracks, artist);
                 AddTrackTitlePlaceholderTokens(tokenHandlers);
@@ -343,11 +344,30 @@ namespace NzbDrone.Core.Organizer
                 : m => "Unknown";
         }
 
-        private void AddMediumTokens(Dictionary<string, Func<TokenMatch, string>> tokenHandlers, Medium medium)
+        private void AddMediumTokens(Dictionary<string, Func<TokenMatch, string>> tokenHandlers, Medium medium, TrackFile trackFile)
         {
             tokenHandlers["{Medium Name}"] = m => medium.Name;
             tokenHandlers["{Medium Format}"] = m => medium.Format;
-            tokenHandlers["{Medium Short}"] = m => medium.Format == "Digital Media" ? "WEB" : medium.Format;
+            tokenHandlers["{Medium Short}"] = m => GetMediumShort(medium, trackFile);
+        }
+
+        private static string GetMediumShort(Medium medium, TrackFile trackFile)
+        {
+            var format = medium.Format;
+
+            // New releases often lack a medium format in MusicBrainz — fall back to the
+            // source named in the file's release title (scene name / original path / folder).
+            if (format.IsNullOrWhiteSpace() || format == "Unknown")
+            {
+                var hint = DistanceCalculator.GetMediaSourceHint(TrackFileReleaseInfo.ResolveReleaseTitle(trackFile));
+
+                if (hint.IsNotNullOrWhiteSpace())
+                {
+                    format = hint;
+                }
+            }
+
+            return format == "Digital Media" ? "WEB" : format;
         }
 
         private void AddReleaseTokens(Dictionary<string, Func<TokenMatch, string>> tokenHandlers, AlbumRelease release)
