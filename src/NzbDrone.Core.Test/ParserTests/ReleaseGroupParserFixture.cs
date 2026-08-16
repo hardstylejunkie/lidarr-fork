@@ -19,6 +19,8 @@ namespace NzbDrone.Core.Test.ParserTests
         [TestCase("Artist.Title-Album.Title.1080p.DSNP.WEB-DL.DDP2.0.H.264-VARYG", "VARYG")]
         [TestCase("Artist Title - Album Title (Showtime) (1080p.BD.DD5.1.x265-TheSickle[TAoE])", "TheSickle")]
 
+        [TestCase("Lil Wayne - I Am Not a Human Being 2 2013 CD FLAC 16-bit 44.1 kHz", null)]
+        [TestCase("Noah Kahan - The Great Divide 2026 WEB FLAC 24-bit 96 kHz-StellarRift", "StellarRift")]
         [TestCase("[01/29] \"The_Clash-Hits_Back-2CD-FLAC-2013-REETKEVER.par2\"", "REETKEVER")]
         [TestCase("[002+113] Bon_Jovi-Keep_The_Faith-2LP-24BIT-FLAC-1992-REETKEVER.part001.rar", "REETKEVER")]
 

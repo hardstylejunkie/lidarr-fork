@@ -208,6 +208,12 @@ namespace NzbDrone.Core.Parser
                                                                 string.Empty,
                                                                 RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        // Audio-spec tokens that trail a dash in spec-style naming (FLAC 16-bit
+        // 44.1 kHz) parse as a bogus release group ("bit") and score
+        // Has Release Group on group-less releases.
+        private static readonly Regex InvalidReleaseGroupRegex = new Regex(@"^\d*(?:bits?|khz|hz|kbps|bps)$",
+                                                                RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
         private static readonly Regex ReleaseGroupRegex = new Regex(@"-(?<releasegroup>[a-z0-9]+(?!.+?(?:MP3|ALAC|FLAC|WEB)))(?<!.*?MP3|ALAC|FLAC|WEB)(?:\b|[-._ ]|$)|[-._ ]\[(?<releasegroup>[a-z0-9]+)\]$",
                                                                 RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
@@ -608,7 +614,7 @@ namespace NzbDrone.Core.Parser
             {
                 var group = matches.OfType<Match>().Last().Groups["releasegroup"].Value;
 
-                if (int.TryParse(group, out _))
+                if (int.TryParse(group, out _) || InvalidReleaseGroupRegex.IsMatch(group))
                 {
                     return null;
                 }
