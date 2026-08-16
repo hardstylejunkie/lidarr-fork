@@ -126,7 +126,7 @@ namespace NzbDrone.Core.Organizer
                 AddArtistTokens(tokenHandlers, artist);
                 AddAlbumTokens(tokenHandlers, album);
                 AddMediumTokens(tokenHandlers, tracks.First().AlbumRelease.Value.Media.SingleOrDefault(m => m.Number == tracks.First().MediumNumber), trackFile);
-                AddReleaseTokens(tokenHandlers, tracks.First().AlbumRelease.Value);
+                AddReleaseTokens(tokenHandlers, tracks.First().AlbumRelease.Value, trackFile);
                 AddTrackTokens(tokenHandlers, tracks, artist);
                 AddTrackTitlePlaceholderTokens(tokenHandlers);
                 AddTrackFileTokens(tokenHandlers, trackFile);
@@ -370,11 +370,45 @@ namespace NzbDrone.Core.Organizer
             return format == "Digital Media" ? "WEB" : format;
         }
 
-        private void AddReleaseTokens(Dictionary<string, Func<TokenMatch, string>> tokenHandlers, AlbumRelease release)
+        // Edition phrases worth surfacing in folder names when MusicBrainz carries no
+        // release disambiguation. Standalone words (deluxe, remastered, …) match on
+        // their own; ambiguous ones (special, limited, …) only count with an
+        // edition/version/collection suffix so album titles don't false-match.
+        private static readonly Regex EditionHintRegex = new Regex(
+            @"\b(?<edition>(super[-_. ]+deluxe|deluxe|remaster(?:ed)?|expanded|extended|reissue|(?:\d+(?:st|nd|rd|th)[-_. ]+)?anniversary|(?:special|limited|collectors?|ultimate|legacy|platinum|definitive|complete|target|tour|japanese|bonus[-_. ]+tracks?)(?=[-_. ]+(?:edition|version|collection)))(?:[-_. ]+(?:edition|version|collection))?)\b",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static string GetEditionHint(TrackFile trackFile)
+        {
+            if (trackFile == null)
+            {
+                return string.Empty;
+            }
+
+            var releaseTitle = TrackFileReleaseInfo.ResolveReleaseTitle(trackFile);
+
+            if (releaseTitle.IsNullOrWhiteSpace())
+            {
+                return string.Empty;
+            }
+
+            var match = EditionHintRegex.Match(releaseTitle);
+
+            if (!match.Success)
+            {
+                return string.Empty;
+            }
+
+            var edition = Regex.Replace(match.Groups["edition"].Value, @"[-_.]+", " ").Trim();
+
+            return CultureInfo.InvariantCulture.TextInfo.ToTitleCase(edition.ToLowerInvariant());
+        }
+
+        private void AddReleaseTokens(Dictionary<string, Func<TokenMatch, string>> tokenHandlers, AlbumRelease release, TrackFile trackFile)
         {
             tokenHandlers["{Release Disambiguation}"] = m => release.Disambiguation.IsNotNullOrWhiteSpace()
                 ? CultureInfo.InvariantCulture.TextInfo.ToTitleCase(release.Disambiguation)
-                : string.Empty;
+                : GetEditionHint(trackFile);
         }
 
         private void AddTrackTokens(Dictionary<string, Func<TokenMatch, string>> tokenHandlers, List<Track> tracks, Artist artist)

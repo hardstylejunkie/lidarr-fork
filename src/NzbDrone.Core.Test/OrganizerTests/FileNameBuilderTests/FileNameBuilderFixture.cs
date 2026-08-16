@@ -604,6 +604,28 @@ namespace NzbDrone.Core.Test.OrganizerTests.FileNameBuilderTests
         }
 
         [Test]
+        public void should_fall_back_to_edition_hint_from_release_title_when_disambiguation_empty()
+        {
+            _release.Disambiguation = null;
+            _trackFile.SceneName = "Linkin_Park-Hybrid_Theory-(Deluxe_Edition)-2CD-FLAC-2013-PERFECT";
+            _namingConfig.StandardTrackFormat = "{Album Title}{ [Release Disambiguation]}";
+
+            Subject.BuildTrackFileName(new List<Track> { _track1 }, _artist, _album, _trackFile)
+                   .Should().Be("Hybrid Theory [Deluxe Edition]");
+        }
+
+        [Test]
+        public void should_fall_back_to_remastered_hint_when_disambiguation_empty()
+        {
+            _release.Disambiguation = null;
+            _trackFile.SceneName = "Rush-Counterparts-24-96-WEB-FLAC-REMASTERED-2014-OBZEN";
+            _namingConfig.StandardTrackFormat = "{Album Title}{ [Release Disambiguation]}";
+
+            Subject.BuildTrackFileName(new List<Track> { _track1 }, _artist, _album, _trackFile)
+                   .Should().Be("Hybrid Theory [Remastered]");
+        }
+
+        [Test]
         public void should_replace_medium_short_with_web_for_digital_media()
         {
             _medium.Format = "Digital Media";
