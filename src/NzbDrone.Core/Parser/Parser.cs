@@ -196,6 +196,18 @@ namespace NzbDrone.Core.Parser
                                                                 string.Empty,
                                                                 RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        // Obfuscated usenet post names wrap the real release title in a segment
+        // counter and quotes: [07/65] "Artist-Album-CD-FLAC-1993-GRP.part06.rar".
+        // Left in place, the counter parses as the release group and the archive
+        // suffix defeats title matching (custom formats, LQ blocking).
+        private static readonly RegexReplace UsenetPostCounterRegex = new RegexReplace(@"^\s*\[\s*\d+\s*[+/]\s*\d+\s*\]\s*",
+                                                                string.Empty,
+                                                                RegexOptions.Compiled);
+
+        private static readonly RegexReplace UsenetArchiveSuffixRegex = new RegexReplace(@"(?:\.part\d+)?\.(?:rar|par2|r\d{2}|zip|7z)$|\.part\d+$",
+                                                                string.Empty,
+                                                                RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
         private static readonly Regex ReleaseGroupRegex = new Regex(@"-(?<releasegroup>[a-z0-9]+(?!.+?(?:MP3|ALAC|FLAC|WEB)))(?<!.*?MP3|ALAC|FLAC|WEB)(?:\b|[-._ ]|$)|[-._ ]\[(?<releasegroup>[a-z0-9]+)\]$",
                                                                 RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
@@ -350,6 +362,8 @@ namespace NzbDrone.Core.Parser
                              artistName.RemoveAccent(),
                              string.Join(", ", album.Select(a => a.Title.RemoveAccent())));
 
+                title = CleanUsenetPostWrapping(title);
+
                 var releaseTitle = RemoveFileExtension(title);
 
                 var simpleTitle = SimpleTitleRegex.Replace(releaseTitle);
@@ -414,6 +428,18 @@ namespace NzbDrone.Core.Parser
             return null;
         }
 
+        private static string CleanUsenetPostWrapping(string title)
+        {
+            if (title.IsNullOrWhiteSpace())
+            {
+                return title;
+            }
+
+            var cleaned = UsenetArchiveSuffixRegex.Replace(UsenetPostCounterRegex.Replace(title).Replace("\"", string.Empty).Trim());
+
+            return cleaned.IsNullOrWhiteSpace() ? title : cleaned;
+        }
+
         public static ParsedAlbumInfo ParseAlbumTitle(string title)
         {
             try
@@ -424,6 +450,8 @@ namespace NzbDrone.Core.Parser
                 }
 
                 Logger.Debug("Parsing string '{0}'", title);
+
+                title = CleanUsenetPostWrapping(title);
 
                 var releaseTitle = RemoveFileExtension(title);
 
@@ -546,6 +574,7 @@ namespace NzbDrone.Core.Parser
         public static string ParseReleaseGroup(string title)
         {
             title = title.Trim();
+            title = CleanUsenetPostWrapping(title);
             title = RemoveFileExtension(title);
             title = WebsitePrefixRegex.Replace(title);
             title = ReleaseTokenPrefixRegex.Replace(title);

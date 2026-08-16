@@ -19,6 +19,9 @@ namespace NzbDrone.Core.Test.ParserTests
         [TestCase("Artist.Title-Album.Title.1080p.DSNP.WEB-DL.DDP2.0.H.264-VARYG", "VARYG")]
         [TestCase("Artist Title - Album Title (Showtime) (1080p.BD.DD5.1.x265-TheSickle[TAoE])", "TheSickle")]
 
+        [TestCase("[01/29] \"The_Clash-Hits_Back-2CD-FLAC-2013-REETKEVER.par2\"", "REETKEVER")]
+        [TestCase("[002+113] Bon_Jovi-Keep_The_Faith-2LP-24BIT-FLAC-1992-REETKEVER.part001.rar", "REETKEVER")]
+
         // [TestCase("", "")]
         public void should_parse_release_group(string title, string expected)
         {
