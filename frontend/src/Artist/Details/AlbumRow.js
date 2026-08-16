@@ -19,9 +19,13 @@ import formatCustomFormatScore from 'Utilities/Number/formatCustomFormatScore';
 import translate from 'Utilities/String/translate';
 import styles from './AlbumRow.css';
 
-function getTrackCountKind(monitored, releaseDate, trackFileCount, trackCount) {
+function getTrackCountKind(monitored, releaseDate, trackFileCount, trackCount, isQueued) {
   if (trackFileCount === trackCount && trackCount > 0) {
     return kinds.SUCCESS;
+  }
+
+  if (isQueued) {
+    return kinds.PURPLE;
   }
 
   if (!releaseDate || isAfter(releaseDate)) {
@@ -89,6 +93,7 @@ class AlbumRow extends Component {
       ratings,
       disambiguation,
       isSaving,
+      isQueued,
       artistMonitored,
       foreignAlbumId,
       quality,
@@ -284,7 +289,7 @@ class AlbumRow extends Component {
                 >
                   <Label
                     title={translate('TotalTrackCountTracksTotalTrackFileCountTracksWithFilesInterp', [totalTrackCount, trackFileCount])}
-                    kind={getTrackCountKind(monitored, releaseDate, trackFileCount, trackCount)}
+                    kind={getTrackCountKind(monitored, releaseDate, trackFileCount, trackCount, isQueued)}
                     size={sizes.MEDIUM}
                   >
                     {
@@ -326,6 +331,7 @@ AlbumRow.propTypes = {
   secondaryTypes: PropTypes.arrayOf(PropTypes.string).isRequired,
   foreignAlbumId: PropTypes.string.isRequired,
   isSaving: PropTypes.bool,
+  isQueued: PropTypes.bool.isRequired,
   unverifiedSceneNumbering: PropTypes.bool,
   artistMonitored: PropTypes.bool.isRequired,
   statistics: PropTypes.object.isRequired,
