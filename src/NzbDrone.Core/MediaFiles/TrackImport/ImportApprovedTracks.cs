@@ -117,13 +117,14 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
                     continue;
                 }
 
+                var newRelease = albumDecision.First().Item.Release;
+
                 if (replaceExisting)
                 {
-                    RemoveExistingTrackFiles(artist, album);
+                    RemoveExistingTrackFiles(artist, album, GetTrackFileIdsToKeep(album, newRelease, decisionList));
                 }
 
                 // set the correct release to be monitored before importing the new files
-                var newRelease = albumDecision.First().Item.Release;
                 _logger.Debug("Updating release to {0} [{1} tracks]", newRelease, newRelease.TrackCount);
                 album.AlbumReleases = _releaseService.SetMonitored(newRelease);
 
@@ -479,7 +480,28 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
             }
         }
 
-        private void RemoveExistingTrackFiles(Artist artist, Album album)
+        private HashSet<int> GetTrackFileIdsToKeep(Album album, AlbumRelease newRelease, List<ImportDecision<LocalTrack>> approvedDecisions)
+        {
+            // Staying on the current release: files for tracks this import doesn't replace stay put -
+            // a smaller edition upgrading the tracks it shares with the deluxe on disk, or a track
+            // whose new file was rejected as not an upgrade. A release switch replaces everything.
+            var currentRelease = album.AlbumReleases?.Value?.FirstOrDefault(x => x.Monitored);
+            var currentTracks = currentRelease?.Tracks?.Value;
+
+            if (currentRelease == null || currentTracks == null || currentRelease.Id != newRelease.Id)
+            {
+                return new HashSet<int>();
+            }
+
+            var coveredTrackIds = approvedDecisions.SelectMany(x => x.Item.Tracks).Select(x => x.Id).ToHashSet();
+
+            return currentTracks
+                .Where(x => x.HasFile && !coveredTrackIds.Contains(x.Id))
+                .Select(x => x.TrackFileId)
+                .ToHashSet();
+        }
+
+        private void RemoveExistingTrackFiles(Artist artist, Album album, HashSet<int> trackFileIdsToKeep)
         {
             var rootFolder = _diskProvider.GetParentFolder(artist.Path);
             var previousFiles = _mediaFileService.GetFilesByAlbum(album.Id);
@@ -488,6 +510,12 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
 
             foreach (var previousFile in previousFiles)
             {
+                if (trackFileIdsToKeep.Contains(previousFile.Id))
+                {
+                    _logger.Debug("Keeping existing track file not covered by this import: {0}", previousFile);
+                    continue;
+                }
+
                 var subfolder = rootFolder.GetRelativePath(_diskProvider.GetParentFolder(previousFile.Path));
                 if (_diskProvider.FileExists(previousFile.Path))
                 {

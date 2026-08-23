@@ -132,9 +132,11 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Identification
         private List<CandidateAlbumRelease> GetDbCandidatesByAlbum(LocalAlbumRelease localAlbumRelease, Album album, bool includeExisting)
         {
             // sort candidate releases by closest track count so that we stand a chance of
-            // getting a perfect match early on
+            // getting a perfect match early on; the monitored release goes first among equals so
+            // an identical twin release (same tracks, no country) can't win a tie and flip the album
             return GetDbCandidatesByRelease(_releaseService.GetReleasesByAlbum(album.Id)
                                           .OrderBy(x => Math.Abs(localAlbumRelease.TrackCount - x.TrackCount))
+                                          .ThenByDescending(x => x.Monitored)
                                           .ToList(), includeExisting);
         }
 

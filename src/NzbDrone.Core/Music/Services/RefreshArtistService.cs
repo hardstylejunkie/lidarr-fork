@@ -289,21 +289,24 @@ namespace NzbDrone.Core.Music
             _eventAggregator.PublishEvent(new AlbumInfoRefreshedEvent(entity, newChildren, updateChildren, removedChildren));
         }
 
-        private void RescanArtists(List<Artist> artists, bool isNew, CommandTrigger trigger, bool infoUpdated)
+        private void RescanArtists(List<Artist> artists, bool isNew, CommandTrigger trigger, bool infoUpdated, bool selectedArtistsOnly)
         {
             var rescanAfterRefresh = _configService.RescanAfterRefresh;
             var shouldRescan = true;
             var filter = FilterFilesType.Matched;
-            var folders = _rootFolderService.All().Select(x => x.Path).ToList();
+
+            // Only rescan the artist folders when specific artists were refreshed (new artists, the artist
+            // page's Refresh & Scan, API refreshes) - a root-wide rescan after every one of those can be super
+            // slow for badly organized / partly matched libraries and holds the whole command queue.
+            // A full library refresh still rescans the root folders so loose files get another look.
+            var folders = isNew || selectedArtistsOnly
+                ? artists.Select(x => x.Path).ToList()
+                : _rootFolderService.All().Select(x => x.Path).ToList();
 
             if (isNew)
             {
                 _logger.Trace("Forcing rescan. Reason: New artist added");
                 shouldRescan = true;
-
-                // only rescan artist folders - otherwise it can be super slow for
-                // badly organized / partly matched libraries
-                folders = artists.Select(x => x.Path).ToList();
             }
             else if (rescanAfterRefresh == RescanAfterRefreshType.Never)
             {
@@ -357,7 +360,7 @@ namespace NzbDrone.Core.Music
                 }
             }
 
-            RescanArtists(artists, isNew, trigger, updated);
+            RescanArtists(artists, isNew, trigger, updated, true);
         }
 
         private void UpdateTags(Artist artist)
@@ -448,7 +451,7 @@ namespace NzbDrone.Core.Music
                     }
                 }
 
-                RescanArtists(artists, isNew, trigger, updated);
+                RescanArtists(artists, isNew, trigger, updated, false);
             }
         }
     }

@@ -323,6 +323,136 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Identification
             output[0].LocalTracks.Count.Should().Be(10);
         }
 
+        private List<LocalTrack> GivenTracksWithArtists(string root, string album, params string[] artists)
+        {
+            var tracks = new List<LocalTrack>();
+
+            for (var i = 0; i < artists.Length; i++)
+            {
+                var fileInfo = Builder<ParsedTrackInfo>
+                    .CreateNew()
+                    .With(f => f.ArtistTitle = artists[i])
+                    .With(f => f.AlbumTitle = album)
+                    .With(f => f.Title = $"track{i}")
+                    .With(f => f.AlbumMBId = null)
+                    .With(f => f.ReleaseMBId = null)
+                    .Build();
+
+                tracks.Add(Builder<LocalTrack>
+                    .CreateNew()
+                    .With(y => y.FileTrackInfo = fileInfo)
+                    .With(y => y.Path = Path.Combine(root, $"{i:00}.mp3"))
+                    .Build());
+            }
+
+            return tracks;
+        }
+
+        [Test]
+        public void should_group_album_with_featured_artist_credits()
+        {
+            var dir = @"C:\music\incoming\Asher Roth - RetroHash".AsOsAgnostic();
+            var tracks = GivenTracksWithArtists(dir,
+                                                "RetroHash",
+                                                "Asher Roth feat. ZZ Ward",
+                                                "Asher Roth feat. Curren$y",
+                                                "Asher Roth",
+                                                "Asher Roth",
+                                                "Asher Roth feat. Coyle Girelli",
+                                                "Asher Roth feat. Vic Mensa",
+                                                "Asher Roth feat. Major Myjah",
+                                                "Asher Roth feat. Major Myjah",
+                                                "Asher Roth",
+                                                "Asher Roth feat. Chuck Inglish");
+
+            TrackGroupingService.IsVariousArtists(tracks).Should().Be(false);
+            TrackGroupingService.LooksLikeSingleRelease(tracks).Should().Be(true);
+
+            var output = Subject.GroupTracks(tracks);
+            output.Count.Should().Be(1);
+            output[0].LocalTracks.Count.Should().Be(10);
+        }
+
+        [Test]
+        public void should_group_album_with_comma_separated_collaborators()
+        {
+            var dir = @"C:\music\incoming\Mumford & Sons - Prizefighter".AsOsAgnostic();
+            var artists = Enumerable.Repeat("Mumford & Sons", 10)
+                .Concat(new[] { "Mumford & Sons, Chris Stapleton", "Mumford & Sons, Gracie Abrams", "Mumford & Sons, Gigi Perez", "Mumford & Sons, Hozier" })
+                .ToArray();
+            var tracks = GivenTracksWithArtists(dir, "Prizefighter", artists);
+
+            TrackGroupingService.IsVariousArtists(tracks).Should().Be(false);
+            TrackGroupingService.LooksLikeSingleRelease(tracks).Should().Be(true);
+
+            var output = Subject.GroupTracks(tracks);
+            output.Count.Should().Be(1);
+            output[0].LocalTracks.Count.Should().Be(14);
+        }
+
+        [Test]
+        public void should_group_album_where_every_track_has_a_different_featured_artist()
+        {
+            var dir = @"C:\music\incoming\album".AsOsAgnostic();
+            var tracks = GivenTracksWithArtists(dir,
+                                                "album",
+                                                "Tech N9ne feat. Krizz Kaliko",
+                                                "Tech N9ne feat. Big Scoob",
+                                                "Tech N9ne feat. Kutt Calhoun",
+                                                "Tech N9ne feat. Stevie Stone",
+                                                "Tech N9ne feat. Ces Cru");
+
+            TrackGroupingService.IsVariousArtists(tracks).Should().Be(false);
+            TrackGroupingService.LooksLikeSingleRelease(tracks).Should().Be(true);
+
+            var output = Subject.GroupTracks(tracks);
+            output.Count.Should().Be(1);
+            output[0].LocalTracks.Count.Should().Be(5);
+        }
+
+        [Test]
+        public void should_still_detect_various_artists_when_tracks_carry_featured_credits()
+        {
+            var dir = @"C:\music\incoming\compilation".AsOsAgnostic();
+            var headliners = new[] { "Adele", "Beyoncé", "Coldplay", "Drake", "Eminem", "Foo Fighters", "Gorillaz", "Hozier", "Interpol", "Jamiroquai" };
+            var artists = headliners.Select((x, i) => $"{x} feat. Guest{i}").ToArray();
+            var tracks = GivenTracksWithArtists(dir, "compilation", artists);
+
+            TrackGroupingService.IsVariousArtists(tracks).Should().Be(true);
+        }
+
+        [TestCase("Asher Roth feat. ZZ Ward", "Asher Roth", true)]
+        [TestCase("Asher Roth featuring ZZ Ward", "asher roth", true)]
+        [TestCase("Mumford & Sons, Chris Stapleton", "Mumford & Sons", true)]
+        [TestCase("Lil Nas X (feat. Jack Harlow)", "Lil Nas X", true)]
+        [TestCase("Lil Nas X x Jack Harlow", "Lil Nas X", true)]
+        [TestCase("Silverstein ft. Cassadee Pope", "Silverstein", true)]
+        [TestCase("Jay-Z", "Jay", false)]
+        [TestCase("Mumford & Sons Tribute Band", "Mumford & Sons", false)]
+        [TestCase("Asher Roth", "Asher Roth", false)]
+        [TestCase("Asher Roth", "Asher Roth feat. ZZ Ward", false)]
+        [TestCase("", "Asher Roth", false)]
+        [TestCase("Asher Roth feat. ZZ Ward", null, false)]
+        public void should_recognise_collaboration_credits(string value, string primary, bool expected)
+        {
+            TrackGroupingService.IsCollaborationOf(value, primary).Should().Be(expected);
+        }
+
+        [TestCase("Asher Roth feat. ZZ Ward", "Asher Roth")]
+        [TestCase("Mumford & Sons, Chris Stapleton", "Mumford")]
+        [TestCase("Mumford & Sons", "Mumford")]
+        [TestCase("Crosby, Stills & Nash", "Crosby")]
+        [TestCase("Lil Nas X", "Lil Nas X")]
+        [TestCase("Lil Nas X (feat. Jack Harlow)", "Lil Nas X")]
+        [TestCase("Florence + the Machine", "Florence")]
+        [TestCase("(hed) p.e.", "(hed) p.e.")]
+        [TestCase("", "")]
+        [TestCase(null, null)]
+        public void should_reduce_credit_to_a_grouping_key(string value, string expected)
+        {
+            TrackGroupingService.CollaborationKey(value).Should().Be(expected);
+        }
+
         [Test]
         public void should_not_group_two_albums_by_different_artists_with_same_title()
         {

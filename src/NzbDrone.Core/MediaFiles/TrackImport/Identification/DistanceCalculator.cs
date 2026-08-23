@@ -133,9 +133,12 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Identification
 
             if (!VariousArtistIds.Contains(release.Album.Value.ArtistMetadata.Value.ForeignArtistId))
             {
-                var artist = localTracks.MostCommon(x => x.FileTrackInfo.ArtistTitle) ?? "";
-                dist.AddString("artist", artist, release.Album.Value.ArtistMetadata.Value.Name);
-                Logger.Trace("artist: {0} vs {1}; {2}", artist, release.Album.Value.ArtistMetadata.Value.Name, dist.NormalizedDistance());
+                var releaseArtist = release.Album.Value.ArtistMetadata.Value.Name;
+
+                // "Artist feat. Guest" / "Artist, Guest" credits in the tags are still this artist's album
+                var artist = localTracks.MostCommon(x => TrackGroupingService.IsCollaborationOf(x.FileTrackInfo.ArtistTitle, releaseArtist) ? releaseArtist : x.FileTrackInfo.ArtistTitle) ?? "";
+                dist.AddString("artist", artist, releaseArtist);
+                Logger.Trace("artist: {0} vs {1}; {2}", artist, releaseArtist, dist.NormalizedDistance());
             }
 
             var title = localTracks.MostCommon(x => x.FileTrackInfo.AlbumTitle) ?? "";

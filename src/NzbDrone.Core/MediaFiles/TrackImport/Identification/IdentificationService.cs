@@ -242,7 +242,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Identification
 
             _logger.Debug($"Retrieved {allLocalTracks.Count} possible tracks in {watch.ElapsedMilliseconds}ms");
 
-            GetBestRelease(localAlbumRelease, candidateReleases, allLocalTracks);
+            GetBestRelease(localAlbumRelease, candidateReleases, allLocalTracks, config.NewDownload);
 
             // If result isn't great and we haven't fingerprinted, try that
             // Note that this can improve the match even if we try the same candidates
@@ -273,7 +273,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Identification
                 // fingerprint all the local files in candidates we might be matching against
                 _fingerprintingService.Lookup(allLocalTracks, 0.5);
 
-                GetBestRelease(localAlbumRelease, candidateReleases, allLocalTracks);
+                GetBestRelease(localAlbumRelease, candidateReleases, allLocalTracks, config.NewDownload);
             }
 
             _logger.Debug($"Best release found in {watch.ElapsedMilliseconds}ms");
@@ -298,7 +298,25 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Identification
             }
         }
 
-        private void GetBestRelease(LocalAlbumRelease localAlbumRelease, List<CandidateAlbumRelease> candidateReleases, List<LocalTrack> extraTracksOnDisk)
+        private static int GetFilesOnMonitoredRelease(AlbumRelease release, Dictionary<int, int> cache)
+        {
+            if (release.AlbumId == 0)
+            {
+                // remote candidate, the album isn't in the library yet
+                return 0;
+            }
+
+            if (!cache.TryGetValue(release.AlbumId, out var count))
+            {
+                var monitored = release.Album?.Value?.AlbumReleases?.Value?.FirstOrDefault(x => x.Monitored);
+                count = monitored?.Tracks?.Value?.Count(x => x.HasFile) ?? 0;
+                cache[release.AlbumId] = count;
+            }
+
+            return count;
+        }
+
+        private void GetBestRelease(LocalAlbumRelease localAlbumRelease, List<CandidateAlbumRelease> candidateReleases, List<LocalTrack> extraTracksOnDisk, bool newDownload)
         {
             var watch = System.Diagnostics.Stopwatch.StartNew();
 
@@ -306,6 +324,8 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Identification
             _logger.Trace("Processing files:\n{0}", string.Join("\n", localAlbumRelease.LocalTracks.Select(x => x.Path)));
 
             var bestDistance = 1.0;
+            var bestTier = ReleaseMatchTier.Incomplete;
+            var filesOnMonitoredRelease = new Dictionary<int, int>();
 
             foreach (var candidateRelease in candidateReleases)
             {
@@ -321,21 +341,32 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Identification
                 var distance = DistanceCalculator.AlbumReleaseDistance(allLocalTracks, release, mapping);
                 var currDistance = distance.NormalizedDistance();
 
+                // A new download has to import the whole release, so a release every file fits beats a
+                // closer-looking one with tracks missing: country/year/media nits outweigh a missing track
+                // in the distance, which used to pick a 14-track edition over the exact 13-track one and
+                // then reject the download for missing tracks. Existing files on disk are matched on
+                // distance alone, as before.
+                var tier = newDownload
+                    ? ReleaseMatchTiering.GetTier(allLocalTracks.Count, mapping, distance, release, GetFilesOnMonitoredRelease(release, filesOnMonitoredRelease))
+                    : ReleaseMatchTier.Complete;
+
                 rwatch.Stop();
-                _logger.Debug("Release {0} [{1} tracks] has distance {2} vs best distance {3} [{4}ms]",
+                _logger.Debug("Release {0} [{1} tracks] has distance {2} vs best distance {3}{4} [{5}ms]",
                               release,
                               release.TrackCount,
                               currDistance,
                               bestDistance,
+                              newDownload ? $", match {tier}" : string.Empty,
                               rwatch.ElapsedMilliseconds);
-                if (currDistance < bestDistance)
+                if (ReleaseMatchTiering.IsBetter(tier, currDistance, bestTier, bestDistance))
                 {
+                    bestTier = tier;
                     bestDistance = currDistance;
                     localAlbumRelease.Distance = distance;
                     localAlbumRelease.AlbumRelease = release;
                     localAlbumRelease.ExistingTracks = extraTracks;
                     localAlbumRelease.TrackMapping = mapping;
-                    if (currDistance == 0.0)
+                    if (currDistance == 0.0 && tier == ReleaseMatchTier.Complete)
                     {
                         break;
                     }

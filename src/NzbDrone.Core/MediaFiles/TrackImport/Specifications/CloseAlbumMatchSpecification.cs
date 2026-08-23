@@ -3,14 +3,15 @@ using System.Linq;
 using NLog;
 using NzbDrone.Core.DecisionEngine;
 using NzbDrone.Core.Download;
+using NzbDrone.Core.MediaFiles.TrackImport.Identification;
 using NzbDrone.Core.Parser.Model;
 
 namespace NzbDrone.Core.MediaFiles.TrackImport.Specifications
 {
     public class CloseAlbumMatchSpecification : IImportDecisionEngineSpecification<LocalAlbumRelease>
     {
-        private const double _albumThreshold = 0.20;
-        private const double _trackThreshold = 0.40;
+        private const double _albumThreshold = ReleaseMatchTiering.AlbumThreshold;
+        private const double _trackThreshold = ReleaseMatchTiering.TrackThreshold;
         private readonly Logger _logger;
 
         public CloseAlbumMatchSpecification(Logger logger)
@@ -26,7 +27,10 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Specifications
             // strict when a new download
             if (item.NewDownload)
             {
-                dist = item.Distance.NormalizedDistance();
+                // tracks the download doesn't cover but that already have files aren't missing
+                dist = item.MissingTracksCoveredByExistingFiles
+                    ? item.Distance.NormalizedDistanceExcluding(new List<string> { "missing_tracks" })
+                    : item.Distance.NormalizedDistance();
                 reasons = item.Distance.Reasons;
                 if (dist > _albumThreshold)
                 {

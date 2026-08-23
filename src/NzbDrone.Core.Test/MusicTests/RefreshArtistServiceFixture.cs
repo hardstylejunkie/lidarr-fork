@@ -8,6 +8,8 @@ using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.History;
 using NzbDrone.Core.ImportLists.Exclusions;
 using NzbDrone.Core.MediaFiles;
+using NzbDrone.Core.MediaFiles.Commands;
+using NzbDrone.Core.Messaging.Commands;
 using NzbDrone.Core.MetadataSource;
 using NzbDrone.Core.Music;
 using NzbDrone.Core.Music.Commands;
@@ -163,6 +165,34 @@ namespace NzbDrone.Core.Test.MusicTests
 
             VerifyEventPublished<ArtistUpdatedEvent>();
             VerifyEventPublished<ArtistRefreshCompleteEvent>();
+        }
+
+        [Test]
+        public void should_only_rescan_the_refreshed_artists_folder()
+        {
+            var newArtistInfo = _artist.JsonClone();
+            newArtistInfo.Metadata = _artist.Metadata.Value.JsonClone();
+            newArtistInfo.Metadata.Value.Images = new List<MediaCover.MediaCover>
+            {
+                new MediaCover.MediaCover(MediaCover.MediaCoverTypes.Logo, "dummy")
+            };
+            newArtistInfo.Albums = _remoteAlbums;
+
+            GivenNewArtistInfo(newArtistInfo);
+            GivenAlbumsForRefresh(new List<Album>());
+            AllowArtistUpdate();
+
+            Mocker.GetMock<IRootFolderService>()
+                .Setup(x => x.All())
+                .Returns(new List<RootFolder> { new RootFolder { Path = @"C:\music".AsOsAgnostic() } });
+
+            Subject.Execute(new RefreshArtistCommand(new List<int> { _artist.Id }));
+
+            Mocker.GetMock<IManageCommandQueue>()
+                .Verify(v => v.Push(It.Is<RescanFoldersCommand>(c => c.Folders.Count == 1 && c.Folders[0] == _artist.Path && c.ArtistIds.Contains(_artist.Id)),
+                                    It.IsAny<CommandPriority>(),
+                                    It.IsAny<CommandTrigger>()),
+                        Times.Once());
         }
 
         [Test]

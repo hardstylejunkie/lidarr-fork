@@ -5,6 +5,7 @@ using FizzWare.NBuilder;
 using FluentAssertions;
 using Moq;
 using NUnit.Framework;
+using NzbDrone.Common.Disk;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Core.DecisionEngine;
 using NzbDrone.Core.Download;
@@ -231,6 +232,80 @@ namespace NzbDrone.Core.Test.MediaFiles
             Mocker.GetMock<IUpgradeMediaFiles>()
                 .Verify(v => v.UpgradeTrackFile(It.Is<TrackFile>(e => e.SceneName == firstDecision.Item.SceneName), _approvedDecisions.First().Item, false),
                     Times.Once());
+        }
+
+        private (TrackFile Replaced, TrackFile Kept) GivenExistingFilesOnMonitoredRelease()
+        {
+            var artist = _approvedDecisions.First().Item.Artist;
+            var album = _approvedDecisions.First().Item.Album;
+            var release = album.AlbumReleases.Value.Single();
+
+            // the new download covers the five tracks of the decisions; a sixth track already has a file
+            var coveredTracks = _approvedDecisions.Select(x => x.Item.Tracks.Single()).ToList();
+            coveredTracks.First().TrackFileId = 198;
+
+            var keptTrack = Builder<Track>.CreateNew()
+                .With(x => x.Id = 99)
+                .With(x => x.TrackFileId = 199)
+                .Build();
+
+            release.Tracks = coveredTracks.Concat(new[] { keptTrack }).ToList();
+
+            var replaced = Builder<TrackFile>.CreateNew()
+                .With(x => x.Id = 198)
+                .With(x => x.Path = Path.Combine(artist.Path, "Alien Ant Farm - 01 - Pilot.mp3"))
+                .Build();
+
+            var kept = Builder<TrackFile>.CreateNew()
+                .With(x => x.Id = 199)
+                .With(x => x.Path = Path.Combine(artist.Path, "Alien Ant Farm - 06 - Bonus.mp3"))
+                .Build();
+
+            Mocker.GetMock<IMediaFileService>()
+                .Setup(s => s.GetFilesByAlbum(album.Id))
+                .Returns(new List<TrackFile> { replaced, kept });
+
+            Mocker.GetMock<IDiskProvider>()
+                .Setup(s => s.GetParentFolder(It.IsAny<string>()))
+                .Returns((string path) => Path.GetDirectoryName(path));
+
+            return (replaced, kept);
+        }
+
+        [Test]
+        public void should_keep_existing_files_for_tracks_not_covered_when_staying_on_the_same_release()
+        {
+            var (replaced, kept) = GivenExistingFilesOnMonitoredRelease();
+
+            Subject.Import(_approvedDecisions, true);
+
+            Mocker.GetMock<IMediaFileService>()
+                .Verify(v => v.Delete(replaced, DeleteMediaFileReason.Upgrade), Times.Once());
+
+            Mocker.GetMock<IMediaFileService>()
+                .Verify(v => v.Delete(kept, It.IsAny<DeleteMediaFileReason>()), Times.Never());
+        }
+
+        [Test]
+        public void should_replace_every_existing_file_when_switching_release()
+        {
+            var (replaced, kept) = GivenExistingFilesOnMonitoredRelease();
+
+            var otherRelease = Builder<AlbumRelease>.CreateNew()
+                .With(x => x.Id = 2)
+                .With(x => x.AlbumId = _approvedDecisions.First().Item.Album.Id)
+                .With(x => x.Monitored = false)
+                .Build();
+
+            _approvedDecisions.ForEach(x => x.Item.Release = otherRelease);
+
+            Subject.Import(_approvedDecisions, true);
+
+            Mocker.GetMock<IMediaFileService>()
+                .Verify(v => v.Delete(replaced, DeleteMediaFileReason.Upgrade), Times.Once());
+
+            Mocker.GetMock<IMediaFileService>()
+                .Verify(v => v.Delete(kept, DeleteMediaFileReason.Upgrade), Times.Once());
         }
     }
 }

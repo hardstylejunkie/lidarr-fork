@@ -248,8 +248,16 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
 
             if (localTrack.Tracks.Empty())
             {
-                decision = localTrack.Album != null ? new ImportDecision<LocalTrack>(localTrack, new Rejection($"Couldn't parse track from: {localTrack.FileTrackInfo}")) :
-                    new ImportDecision<LocalTrack>(localTrack, new Rejection($"Couldn't parse album from: {localTrack.FileTrackInfo}"));
+                if (localTrack.Release != null)
+                {
+                    // the release was accepted with this file left over (see NoMissingOrUnmatchedTracksSpecification)
+                    decision = new ImportDecision<LocalTrack>(localTrack, new Rejection($"Not on matched release {localTrack.Release} [{localTrack.Release.TrackCount} tracks], file left in place"));
+                }
+                else
+                {
+                    decision = localTrack.Album != null ? new ImportDecision<LocalTrack>(localTrack, new Rejection($"Couldn't parse track from: {localTrack.FileTrackInfo}")) :
+                        new ImportDecision<LocalTrack>(localTrack, new Rejection($"Couldn't parse album from: {localTrack.FileTrackInfo}"));
+                }
             }
             else
             {

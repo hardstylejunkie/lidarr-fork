@@ -36,6 +36,17 @@ namespace NzbDrone.Core.Parser.Model
         public List<LocalTrack> ExistingTracks { get; set; }
         public bool NewDownload { get; set; }
 
+        // New downloads may carry a few files that are on no tracklist (hidden/bonus tracks); they're left in place
+        public int AllowedUnmatchedFiles => ReleaseMatchTiering.AllowedUnmatchedFiles(TrackCount);
+
+        // The files are a subset of the monitored release and every track they don't cover already has a file:
+        // importing upgrades those tracks in place and keeps the rest (e.g. a standard edition over a deluxe on disk)
+        public bool MissingTracksCoveredByExistingFiles => AlbumRelease != null &&
+                                                           AlbumRelease.Monitored &&
+                                                           TrackMapping?.MBExtra != null &&
+                                                           TrackMapping.MBExtra.Count > 0 &&
+                                                           TrackMapping.MBExtra.All(x => x.HasFile);
+
         public void PopulateMatch()
         {
             if (AlbumRelease != null)

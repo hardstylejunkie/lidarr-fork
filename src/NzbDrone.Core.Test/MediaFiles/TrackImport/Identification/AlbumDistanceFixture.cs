@@ -219,6 +219,32 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Identification
         }
 
         [Test]
+        public void test_featured_artist_credits_do_not_penalise_artist()
+        {
+            var tracks = GivenTracks(3);
+            var release = GivenAlbumRelease("album", tracks);
+            var localTracks = GivenLocalTracks(tracks, release);
+            localTracks[0].FileTrackInfo.ArtistTitle = "artist feat. guest";
+            localTracks[1].FileTrackInfo.ArtistTitle = "artist, other guest";
+            localTracks[2].FileTrackInfo.ArtistTitle = "Artist (feat. someone else)";
+            var mapping = GivenMapping(localTracks, tracks);
+
+            DistanceCalculator.AlbumReleaseDistance(localTracks, release, mapping).NormalizedDistance().Should().Be(0.0);
+        }
+
+        [Test]
+        public void test_featured_credit_of_a_different_artist_still_penalised()
+        {
+            var tracks = GivenTracks(3);
+            var release = GivenAlbumRelease("album", tracks);
+            var localTracks = GivenLocalTracks(tracks, release);
+            localTracks.ForEach(x => x.FileTrackInfo.ArtistTitle = "someone else feat. artist");
+            var mapping = GivenMapping(localTracks, tracks);
+
+            DistanceCalculator.AlbumReleaseDistance(localTracks, release, mapping).NormalizedDistance().Should().NotBe(0.0);
+        }
+
+        [Test]
         public void test_comp_track_artists_match()
         {
             var tracks = GivenTracks(3);

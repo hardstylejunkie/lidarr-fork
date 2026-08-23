@@ -62,8 +62,8 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Identification
                 }
             }
 
-            // Finally fall back to grouping by Album/Artist pair
-            foreach (var group in unprocessed2.GroupBy(x => new { x.FileTrackInfo.ArtistTitle, x.FileTrackInfo.AlbumTitle }))
+            // Finally fall back to grouping by Album/Artist pair (ignoring featured artist credits)
+            foreach (var group in unprocessed2.GroupBy(x => new { Artist = CollaborationKey(x.FileTrackInfo.ArtistTitle), x.FileTrackInfo.AlbumTitle }))
             {
                 _logger.Debug("Falling back to grouping by album+artist tag");
                 releases.Add(new LocalAlbumRelease(group.ToList()));
@@ -72,7 +72,56 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Identification
             return releases;
         }
 
-        private static bool HasCommonEntry(IEnumerable<string> values, double threshold, double fuzz)
+        // Collaboration credits commonly ride along in the ARTIST tag of album tracks:
+        // "Asher Roth feat. ZZ Ward", "Mumford & Sons, Chris Stapleton", "Lil Nas X (feat. Jack Harlow)".
+        // Those tracks belong to the same release and must not split a folder into per-track fragments.
+        // CollaborationSuffixRegex matches what's left after the primary artist's name;
+        // CollaborationKeyRegex finds the first separator in a full credit (no bare " x ", which is
+        // also the last letter of names like "Lil Nas X").
+        private static readonly Regex CollaborationSuffixRegex = new Regex(@"^\s*(,|;|/|\\|&|\+|\(|\[|(x|and|with|vs\.?|versus|feat\.?|featuring|ft\.?|pres\.?|presents|meets)\s)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex CollaborationKeyRegex = new Regex(@"\s*(,|;|/|\\|&|\+|\(|\[|\s(and|with|vs\.?|versus|feat\.?|featuring|ft\.?|pres\.?|presents|meets)\s)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        // true if value is "primary" followed by a collaboration credit, e.g. ("Asher Roth feat. ZZ Ward", "Asher Roth")
+        public static bool IsCollaborationOf(string value, string primary)
+        {
+            if (value.IsNullOrWhiteSpace() || primary.IsNullOrWhiteSpace())
+            {
+                return false;
+            }
+
+            value = value.Trim();
+            primary = primary.Trim();
+
+            if (value.Length <= primary.Length || !value.StartsWith(primary, StringComparison.InvariantCultureIgnoreCase))
+            {
+                return false;
+            }
+
+            return CollaborationSuffixRegex.IsMatch(value.AsSpan(primary.Length));
+        }
+
+        // The credit up to its first collaboration separator. Only a grouping key - "Crosby, Stills & Nash"
+        // becomes "Crosby" - consistent across the tracks of one album, never used as a name.
+        public static string CollaborationKey(string value)
+        {
+            if (value.IsNullOrWhiteSpace())
+            {
+                return value;
+            }
+
+            var match = CollaborationKeyRegex.Match(value);
+
+            return match.Success && match.Index > 0 ? value.Substring(0, match.Index).Trim() : value.Trim();
+        }
+
+        private static bool IsSameArtistCredit(string value, string other)
+        {
+            return IsCollaborationOf(value, other) ||
+                   IsCollaborationOf(other, value) ||
+                   CollaborationKey(value).Equals(CollaborationKey(other), StringComparison.InvariantCultureIgnoreCase);
+        }
+
+        private static bool HasCommonEntry(IEnumerable<string> values, double threshold, double fuzz, bool collaborations = false)
         {
             var groups = values.GroupBy(x => x).OrderByDescending(x => x.Count());
             var distinctCount = groups.Count();
@@ -81,11 +130,13 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Identification
             var totalCount = values.Count();
 
             // merge groups that are close to the most common value
+            // (or, for artist credits, that are the most common artist plus a featured/collaborating artist)
             foreach (var group in groups.Skip(1))
             {
                 if (mostCommonEntry.IsNotNullOrWhiteSpace() &&
                     group.Key.IsNotNullOrWhiteSpace() &&
-                    mostCommonEntry.LevenshteinCoefficient(group.Key) > fuzz)
+                    (mostCommonEntry.LevenshteinCoefficient(group.Key) > fuzz ||
+                     (collaborations && IsSameArtistCredit(group.Key, mostCommonEntry))))
                 {
                     distinctCount--;
                     mostCommonCount += group.Count();
@@ -134,7 +185,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Identification
             if (!IsVariousArtists(tracks))
             {
                 var artistTags = tracks.Select(x => x.FileTrackInfo.ArtistTitle);
-                if (!HasCommonEntry(artistTags, artistTagThreshold, tagFuzz))
+                if (!HasCommonEntry(artistTags, artistTagThreshold, tagFuzz, collaborations: true))
                 {
                     _logger.Trace("LooksLikeSingleRelease: No common artist tag");
                     return false;
@@ -154,7 +205,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Identification
 
             var artistTags = tracks.Select(x => x.FileTrackInfo.ArtistTitle).ToList();
 
-            if (!HasCommonEntry(artistTags, artistTagThreshold, tagFuzz))
+            if (!HasCommonEntry(artistTags, artistTagThreshold, tagFuzz, collaborations: true))
             {
                 return true;
             }
