@@ -53,7 +53,7 @@ namespace NzbDrone.Core.Datastore
         private readonly string _updateSql;
         private readonly string _insertSql;
 
-        private static ResiliencePipeline RetryStrategy => new ResiliencePipelineBuilder()
+        protected static ResiliencePipeline RetryStrategy => new ResiliencePipelineBuilder()
             .AddRetry(new RetryStrategyOptions
             {
                 ShouldHandle = new PredicateBuilder().Handle<SQLiteException>(ex => ex.ResultCode == SQLiteErrorCode.Busy),
@@ -207,7 +207,7 @@ namespace NzbDrone.Core.Datastore
             return $"INSERT INTO {_table} ({sbColumnList.ToString()}) VALUES ({sbParameterList.ToString()}); SELECT last_insert_rowid() id";
         }
 
-        private TModel Insert(IDbConnection connection, IDbTransaction transaction, TModel model)
+        protected TModel Insert(IDbConnection connection, IDbTransaction transaction, TModel model)
         {
             SqlBuilderExtensions.LogQuery(_insertSql, model);
 
@@ -271,6 +271,11 @@ namespace NzbDrone.Core.Datastore
                 UpdateFields(conn, tran, models, _properties);
                 tran.Commit();
             }
+        }
+
+        protected void UpdateMany(IDbConnection connection, IDbTransaction transaction, IList<TModel> models)
+        {
+            UpdateFields(connection, transaction, models, _properties);
         }
 
         protected void Delete(Expression<Func<TModel, bool>> where)

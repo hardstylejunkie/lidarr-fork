@@ -42,6 +42,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
         private readonly IReleaseService _releaseService;
         private readonly ITrackService _trackService;
         private readonly IAudioTagService _audioTagService;
+        private readonly IMediaFileService _mediaFileService;
         private readonly IImportApprovedTracks _importApprovedTracks;
         private readonly ITrackedDownloadService _trackedDownloadService;
         private readonly IDownloadedTracksImportService _downloadedTracksImportService;
@@ -60,6 +61,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                                    IReleaseService releaseService,
                                    ITrackService trackService,
                                    IAudioTagService audioTagService,
+                                   IMediaFileService mediaFileService,
                                    IImportApprovedTracks importApprovedTracks,
                                    ITrackedDownloadService trackedDownloadService,
                                    IDownloadedTracksImportService downloadedTracksImportService,
@@ -78,6 +80,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
             _releaseService = releaseService;
             _trackService = trackService;
             _audioTagService = audioTagService;
+            _mediaFileService = mediaFileService;
             _importApprovedTracks = importApprovedTracks;
             _trackedDownloadService = trackedDownloadService;
             _downloadedTracksImportService = downloadedTracksImportService;
@@ -233,6 +236,66 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
             return items;
         }
 
+        private string GetReleaseGroup(ManualImportFile file, bool existingFile)
+        {
+            if (file.ReleaseGroup.IsNotNullOrWhiteSpace())
+            {
+                return file.ReleaseGroup;
+            }
+
+            if (existingFile)
+            {
+                return _mediaFileService.GetFileWithPath(file.Path)?.ReleaseGroup;
+            }
+
+            return FindReleaseGroup(file.Path, GetDownloadTitle(file.DownloadId));
+        }
+
+        // For the preview. A library file shows the group it has, also when it has none: its folder may only carry the
+        // placeholder of the naming format ("-Other"), and what the preview shows is saved with the import.
+        private string GetReleaseGroup(LocalTrack localTrack, string downloadId)
+        {
+            var libraryFile = _mediaFileService.GetFileWithPath(localTrack.Path);
+
+            if (libraryFile != null)
+            {
+                return libraryFile.ReleaseGroup;
+            }
+
+            return localTrack.ReleaseGroup.IsNotNullOrWhiteSpace() ? localTrack.ReleaseGroup : FindReleaseGroup(localTrack.Path, GetDownloadTitle(downloadId));
+        }
+
+        private string GetDownloadTitle(string downloadId)
+        {
+            return downloadId.IsNotNullOrWhiteSpace() ? _trackedDownloadService.Find(downloadId)?.DownloadItem?.Title : null;
+        }
+
+        // A new file sits in its download: the download's title names the group, else its folder. One level up only for a
+        // disc folder ("CD1"), anything else up there is another download or the category. Without a group the file scores as
+        // No-RlsGroup and the next copy of the release is an upgrade.
+        private static string FindReleaseGroup(string path, string downloadTitle)
+        {
+            var folder = Path.GetDirectoryName(path);
+            var titles = new List<string> { downloadTitle, Path.GetFileName(folder) };
+
+            if (AlbumFolderService.IsDiscFolder(Path.GetFileName(folder)))
+            {
+                titles.Add(Path.GetFileName(Path.GetDirectoryName(folder)));
+            }
+
+            return titles.Where(t => t.IsNotNullOrWhiteSpace())
+                .Select(ParseReleaseGroup)
+                .FirstOrDefault(g => g.IsNotNullOrWhiteSpace());
+        }
+
+        // same order as an automatic import: the full release parse, then a bare trailing "-GROUP"
+        private static string ParseReleaseGroup(string title)
+        {
+            var releaseGroup = Parser.Parser.ParseAlbumTitle(title)?.ReleaseGroup;
+
+            return releaseGroup.IsNotNullOrWhiteSpace() ? releaseGroup : Parser.Parser.ParseTrailingReleaseGroup(title);
+        }
+
         public List<ManualImportItem> UpdateItems(List<ManualImportItem> items)
         {
             var replaceExistingFiles = items.All(x => x.ReplaceExistingFiles);
@@ -298,7 +361,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
 
                     if (item.ReleaseGroup.IsNullOrWhiteSpace())
                     {
-                        item.ReleaseGroup = decision.Item.ReleaseGroup;
+                        item.ReleaseGroup = GetReleaseGroup(decision.Item, item.DownloadId);
                     }
 
                     item.Rejections = decision.Rejections;
@@ -342,6 +405,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
             }
 
             item.Quality = decision.Item.Quality;
+            item.ReleaseGroup = GetReleaseGroup(decision.Item, downloadId);
             item.IndexerFlags = (int)decision.Item.IndexerFlags;
             item.Size = _diskProvider.GetFileSize(decision.Item.Path);
             item.Rejections = decision.Rejections;
@@ -384,10 +448,11 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                     var tracks = _trackService.GetTracks(file.TrackIds);
                     var fileTrackInfo = _audioTagService.ReadTags(file.Path) ?? new ParsedTrackInfo();
                     var fileInfo = _diskProvider.GetFileInfo(file.Path);
+                    var existingFile = artist.Path.IsParentPath(file.Path);
 
                     var localTrack = new LocalTrack
                     {
-                        ExistingFile = artist.Path.IsParentPath(file.Path),
+                        ExistingFile = existingFile,
                         Tracks = tracks,
                         FileTrackInfo = fileTrackInfo,
                         Path = file.Path,
@@ -397,7 +462,9 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                         IndexerFlags = (IndexerFlags)file.IndexerFlags,
                         Artist = artist,
                         Album = album,
-                        Release = release
+                        Release = release,
+                        ReleaseGroup = GetReleaseGroup(file, existingFile),
+                        ReplaceConfirmed = message.ReplaceExistingFiles
                     };
 
                     var importDecision = new ImportDecision<LocalTrack>(localTrack);
@@ -441,8 +508,9 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                 var trackedDownload = groupedTrackedDownload.First().TrackedDownload;
                 var importArtist = groupedTrackedDownload.First().ImportResult.ImportDecision.Item.Artist;
                 var outputPath = trackedDownload.ImportItem.OutputPath.FullPath;
+                var extrasImported = groupedTrackedDownload.All(x => x.ImportResult.ExtrasError == null);
 
-                if (_diskProvider.FolderExists(outputPath))
+                if (extrasImported && _diskProvider.FolderExists(outputPath))
                 {
                     if (_downloadedTracksImportService.ShouldDeleteFolder(
                             _diskProvider.GetDirectoryInfo(outputPath), importArtist) &&
@@ -461,7 +529,8 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
 
                 var allTracksImported = (importResults.Any() && importResults.All(c => c.Result == ImportResultType.Imported)) || importedTrackCount >= remoteTrackCount;
 
-                if (allTracksImported)
+                // completing the download lets the download client delete it
+                if (allTracksImported && extrasImported)
                 {
                     trackedDownload.State = TrackedDownloadState.Imported;
                     _eventAggregator.PublishEvent(new DownloadCompletedEvent(trackedDownload, importArtist.Id));

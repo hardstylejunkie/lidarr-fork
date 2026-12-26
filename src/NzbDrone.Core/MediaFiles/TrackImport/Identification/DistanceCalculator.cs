@@ -80,9 +80,10 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Identification
             return dist;
         }
 
-        private static readonly Regex WebSourceRegex = new Regex(@"\b(WEB|WEBFLAC|WEBRIP)\b", RegexOptions.Compiled | RegexOptions.IgnoreCase);
-        private static readonly Regex VinylSourceRegex = new Regex(@"\b(\d?LP|VINYL)\b", RegexOptions.Compiled | RegexOptions.IgnoreCase);
-        private static readonly Regex CdSourceRegex = new Regex(@"\b(\d?CD|HDCD|CDA)\b", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        // no \b: an underscore counts as a word character, and "Hybrid_Theory_WEB_FLAC" is a common way to write names
+        private static readonly Regex WebSourceRegex = new Regex(@"(?<![a-z0-9])(WEB|WEBFLAC|WEBRIP)(?![a-z0-9])", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex VinylSourceRegex = new Regex(@"(?<![a-z0-9])(\d?LP|VINYL)(?![a-z0-9])", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex CdSourceRegex = new Regex(@"(?<![a-z0-9])(\d?CD|HDCD|CDA)(?![a-z0-9])", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         public static string GetMediaSourceHint(List<LocalTrack> localTracks)
         {

@@ -1,6 +1,9 @@
+using System;
 using System.Collections.Generic;
+using System.Data;
 using System.IO;
 using System.Linq;
+using Dapper;
 using NzbDrone.Common;
 using NzbDrone.Core.Datastore;
 using NzbDrone.Core.Messaging.Events;
@@ -19,6 +22,7 @@ namespace NzbDrone.Core.MediaFiles
         TrackFile GetFileWithPath(string path);
         void DeleteFilesByAlbum(int albumId);
         void UnlinkFilesByAlbum(int albumId);
+        void CommitImport(AlbumRelease release, List<TrackFile> removed, List<TrackFile> imported, int tracksWithFiles);
     }
 
     public class MediaFileRepository : BasicRepository<TrackFile>, IMediaFileRepository
@@ -105,6 +109,50 @@ namespace NzbDrone.Core.MediaFiles
             var files = Query(x => x.AlbumId == albumId);
             files.ForEach(x => x.AlbumId = 0);
             SetFields(files, f => f.AlbumId);
+        }
+
+        // homelab fork: everything the import of one album changes, together or not at all. New files are inserted, library
+        // files that were matched anew keep their row. Tracks is where the links are, they follow the track files here.
+        public void CommitImport(AlbumRelease release, List<TrackFile> removed, List<TrackFile> imported, int tracksWithFiles)
+        {
+            var added = imported.Where(x => x.Id == 0).ToList();
+            var updated = imported.Except(added).ToList();
+            var links = imported.SelectMany(x => x.Tracks.Value.Select(t => new { File = x, TrackId = t.Id })).ToList();
+
+            try
+            {
+                RetryStrategy.Execute(() =>
+                {
+                    added.ForEach(x => x.Id = 0);
+
+                    using var conn = _database.OpenConnection();
+                    using var tran = conn.BeginTransaction(IsolationLevel.ReadCommitted);
+
+                    conn.Execute(@"UPDATE ""AlbumReleases"" SET ""Monitored"" = (""Id"" = @ReleaseId) WHERE ""AlbumId"" = @AlbumId", new { ReleaseId = release.Id, release.AlbumId }, tran);
+                    conn.Execute(@"UPDATE ""Tracks"" SET ""TrackFileId"" = 0 WHERE ""TrackFileId"" = @Id", removed.Concat(updated).Select(x => new { x.Id }), tran);
+                    conn.Execute(@"DELETE FROM ""TrackFiles"" WHERE ""Id"" = @Id", removed.Select(x => new { x.Id }), tran);
+
+                    added.ForEach(x => Insert(conn, tran, x));
+                    UpdateMany(conn, tran, updated);
+
+                    conn.Execute(@"UPDATE ""Tracks"" SET ""TrackFileId"" = @FileId WHERE ""Id"" = @TrackId", links.Select(x => new { FileId = x.File.Id, x.TrackId }), tran);
+
+                    // The last line of defense: whatever went wrong before, a track doesn't silently lose its file
+                    var linked = conn.ExecuteScalar<int>(@"SELECT COUNT(*) FROM ""Tracks"" INNER JOIN ""TrackFiles"" ON ""TrackFiles"".""Id"" = ""Tracks"".""TrackFileId"" WHERE ""Tracks"".""AlbumReleaseId"" = @Id", new { release.Id }, tran);
+
+                    if (linked < tracksWithFiles)
+                    {
+                        throw new InvalidOperationException($"{linked} tracks of {release} would have a file, not {tracksWithFiles}");
+                    }
+
+                    tran.Commit();
+                });
+            }
+            catch
+            {
+                added.ForEach(x => x.Id = 0);
+                throw;
+            }
         }
 
         public List<TrackFile> GetFilesByRelease(int releaseId)

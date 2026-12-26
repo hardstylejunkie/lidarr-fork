@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using FizzWare.NBuilder;
 using FluentAssertions;
 using Moq;
@@ -388,6 +389,24 @@ namespace NzbDrone.Core.Test.Download.CompletedDownloadServiceTests
             Subject.Import(_trackedDownload);
 
             AssertImported();
+        }
+
+        [Test]
+        public void should_keep_the_download_when_extra_files_were_not_imported()
+        {
+            var result = new ImportResult(new ImportDecision<LocalTrack>(new LocalTrack { Path = @"C:\TestPath\Droned.S01E01.mkv".AsOsAgnostic(), Tracks = new List<Track> { new Track { Id = 1 } } }))
+            {
+                ExtrasError = "Extra files not imported: eac.log"
+            };
+
+            Mocker.GetMock<IDownloadedTracksImportService>()
+                  .Setup(v => v.ProcessPath(It.IsAny<string>(), It.IsAny<ImportMode>(), It.IsAny<Artist>(), It.IsAny<DownloadClientItem>()))
+                  .Returns(new List<ImportResult> { result });
+
+            Subject.Import(_trackedDownload);
+
+            AssertNotImported();
+            _trackedDownload.StatusMessages.Single().Messages.Should().Equal(result.ExtrasError);
         }
 
         private void AssertNotImported()

@@ -136,6 +136,7 @@ class InteractiveImportModalContentConnector extends Component {
           tracks,
           quality,
           indexerFlags,
+          releaseGroup,
           disableReleaseSwitching
         } = item;
 
@@ -168,6 +169,7 @@ class InteractiveImportModalContentConnector extends Component {
           quality,
           indexerFlags,
           downloadId: this.props.downloadId,
+          releaseGroup,
           disableReleaseSwitching
         });
       }

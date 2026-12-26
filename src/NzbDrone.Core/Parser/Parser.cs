@@ -217,6 +217,9 @@ namespace NzbDrone.Core.Parser
         private static readonly Regex ReleaseGroupRegex = new Regex(@"-(?<releasegroup>[a-z0-9]+(?!.+?(?:MP3|ALAC|FLAC|WEB)))(?<!.*?MP3|ALAC|FLAC|WEB)(?:\b|[-._ ]|$)|[-._ ]\[(?<releasegroup>[a-z0-9]+)\]$",
                                                                 RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        private static readonly Regex ReleaseTagRegex = new Regex(@"(?<![a-z])(?:FLAC|MP3|WEB|CD|ALAC|AAC|bit|kHz|320|V0|24BIT|16BIT|Hi-Res|VINYL|LP)(?![a-z])",
+                                                                RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
         private static readonly Regex AnimeReleaseGroupRegex = new Regex(@"^(?:\[(?<subgroup>(?!\s).+?(?<!\s))\](?:_|-|\s|\.)?)",
                                                                 RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
@@ -623,6 +626,33 @@ namespace NzbDrone.Core.Parser
             }
 
             return null;
+        }
+
+        // For release names ParseAlbumTitle rejects (dotted "Artist.Album.2000.WEB.FLAC.16-bit.44.1kHz-GROUP"). Only a
+        // "-GROUP" that ends the name after a release tag counts: obfuscated usenet titles and song file names
+        // ("Artist - "01-As Time Goes By.flac"") end in words, not groups.
+        public static string ParseTrailingReleaseGroup(string title)
+        {
+            if (title.IsNullOrWhiteSpace())
+            {
+                return null;
+            }
+
+            var group = ParseReleaseGroup(title);
+
+            if (group.IsNullOrWhiteSpace())
+            {
+                return null;
+            }
+
+            var name = RemoveFileExtension(title.Trim().Trim('"')).Trim();
+
+            if (!name.EndsWith("-" + group, StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            return ReleaseTagRegex.IsMatch(name.AsSpan(0, name.Length - group.Length - 1)) ? group : null;
         }
 
         public static string RemoveFileExtension(string title)

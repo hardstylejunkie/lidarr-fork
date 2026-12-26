@@ -57,7 +57,8 @@ namespace NzbDrone.Core.Extras.Files
 
         public TExtraFile FindByPath(int artistId, string path)
         {
-            return Query(c => c.ArtistId == artistId && c.RelativePath == path).SingleOrDefault();
+            // a file could get more than one record before 2026-12-24
+            return Query(c => c.ArtistId == artistId && c.RelativePath == path).MinBy(c => c.Id);
         }
     }
 }

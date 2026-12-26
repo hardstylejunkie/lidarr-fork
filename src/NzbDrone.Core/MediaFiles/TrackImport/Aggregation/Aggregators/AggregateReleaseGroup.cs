@@ -21,6 +21,11 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Aggregation.Aggregators
                 releaseGroup = localTrack.FileTrackInfo?.ReleaseGroup;
             }
 
+            if (releaseGroup.IsNullOrWhiteSpace())
+            {
+                releaseGroup = localTrack.DownloadClientReleaseGroup;
+            }
+
             localTrack.ReleaseGroup = releaseGroup;
 
             return localTrack;

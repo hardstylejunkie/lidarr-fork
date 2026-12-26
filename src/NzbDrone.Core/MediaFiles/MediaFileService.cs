@@ -7,6 +7,7 @@ using NzbDrone.Common;
 using NzbDrone.Core.Datastore.Events;
 using NzbDrone.Core.MediaFiles.Events;
 using NzbDrone.Core.Messaging.Events;
+using NzbDrone.Core.Music;
 using NzbDrone.Core.Music.Events;
 using NzbDrone.Core.RootFolders;
 
@@ -20,6 +21,7 @@ namespace NzbDrone.Core.MediaFiles
         void Update(List<TrackFile> trackFile);
         void Delete(TrackFile trackFile, DeleteMediaFileReason reason);
         void DeleteMany(List<TrackFile> trackFiles, DeleteMediaFileReason reason);
+        void CommitImport(AlbumRelease release, List<TrackFile> replaced, List<TrackFile> imported, int tracksWithFiles);
         List<TrackFile> GetFilesByArtist(int artistId);
         List<TrackFile> GetFilesByAlbum(int albumId);
         List<TrackFile> GetFilesByRelease(int releaseId);
@@ -94,6 +96,34 @@ namespace NzbDrone.Core.MediaFiles
             foreach (var trackFile in trackFiles.Where(x => x.AlbumId > 0))
             {
                 _eventAggregator.PublishEvent(new TrackFileDeletedEvent(trackFile, reason));
+            }
+        }
+
+        // homelab fork: the database side of importing one album (MediaFileRepository). When it throws, nothing has changed. The
+        // events only go out afterwards, some of their handlers delete files.
+        public void CommitImport(AlbumRelease release, List<TrackFile> replaced, List<TrackFile> imported, int tracksWithFiles)
+        {
+            // The new files are in place already, so a row that has one of their paths is about a file that is gone
+            var gone = imported.Where(x => x.Id == 0)
+                .Select(x => _mediaFileRepository.GetFileWithPath(x.Path))
+                .Where(x => x != null && replaced.All(r => r.Id != x.Id))
+                .ToList();
+
+            _mediaFileRepository.CommitImport(release, replaced.Concat(gone).ToList(), imported, tracksWithFiles);
+
+            foreach (var trackFile in replaced.Where(x => x.AlbumId > 0))
+            {
+                _eventAggregator.PublishEvent(new TrackFileDeletedEvent(trackFile, DeleteMediaFileReason.Upgrade));
+            }
+
+            foreach (var trackFile in gone.Where(x => x.AlbumId > 0))
+            {
+                _eventAggregator.PublishEvent(new TrackFileDeletedEvent(trackFile, DeleteMediaFileReason.MissingFromDisk));
+            }
+
+            foreach (var trackFile in imported)
+            {
+                _eventAggregator.PublishEvent(new TrackFileAddedEvent(trackFile));
             }
         }
 

@@ -1,9 +1,11 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Core.CustomFormats;
 using NzbDrone.Core.DecisionEngine.Specifications;
 using NzbDrone.Core.Music;
+using NzbDrone.Core.Profiles.Qualities;
 using NzbDrone.Core.Qualities;
 
 namespace NzbDrone.Core.MediaFiles
@@ -54,7 +56,7 @@ namespace NzbDrone.Core.MediaFiles
                 {
                     File = f,
                     Formats = _formatCalculator.ParseCustomFormat(f, artist, allFormats),
-                    Weight = QualityWeight(f.Quality)
+                    Weight = QualityWeight(f.Quality, profile)
                 }).ToList();
 
                 // An album is only as upgradable as its weakest file: surface the
@@ -66,7 +68,7 @@ namespace NzbDrone.Core.MediaFiles
                 {
                     Quality = weakest.File.Quality,
                     QualityWeight = weakest.Weight,
-                    QualityCutoffNotMet = profile != null && _upgradableSpecification.QualityCutoffNotMet(profile, weakest.File.Quality),
+                    QualityCutoffNotMet = profile != null && perFile.Any(x => _upgradableSpecification.QualityCutoffNotMet(profile, x.File.Quality)),
                     CustomFormatScore = perFile.Min(x => profile?.CalculateCustomFormatScore(x.Formats) ?? 0),
                     CustomFormats = perFile.SelectMany(x => x.Formats).DistinctBy(f => f.Id).OrderBy(f => f.Name).ToList(),
                     ReleaseGroup = perFile
@@ -83,17 +85,20 @@ namespace NzbDrone.Core.MediaFiles
             return result;
         }
 
-        private static int QualityWeight(QualityModel quality)
+        // The profile's own order (QualityModelComparer) as one number, which the album table sorts by: a better revision
+        // never lifts a quality above the next one.
+        private static int QualityWeight(QualityModel quality, QualityProfile profile)
         {
             if (quality == null)
             {
                 return 0;
             }
 
-            var qualityWeight = Quality.DefaultQualityDefinitions.Single(q => q.Quality == quality.Quality).Weight;
-            qualityWeight += quality.Revision.Real * 10;
-            qualityWeight += quality.Revision.Version;
-            return qualityWeight;
+            var rank = profile?.Items == null || profile.Items.Empty()
+                ? Quality.DefaultQualityDefinitions.Single(q => q.Quality == quality.Quality).Weight
+                : profile.GetIndex(quality.Quality).Index;
+
+            return (rank * 100) + (Math.Min(quality.Revision.Real, 9) * 10) + Math.Min(quality.Revision.Version, 9);
         }
     }
 }

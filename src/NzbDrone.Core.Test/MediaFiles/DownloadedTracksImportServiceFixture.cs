@@ -197,6 +197,28 @@ namespace NzbDrone.Core.Test.MediaFiles
             ExceptionVerification.ExpectedWarns(1);
         }
 
+        [TestCase(null, false)]
+        [TestCase("Extra files not imported: eac.log", true)]
+        public void should_only_delete_the_folder_when_the_extra_files_were_imported_too(string extrasError, bool kept)
+        {
+            GivenValidArtist();
+
+            var imported = new List<ImportDecision<LocalTrack>> { new ImportDecision<LocalTrack>(new LocalTrack()) };
+
+            Mocker.GetMock<IMakeImportDecision>()
+                  .Setup(v => v.GetImportDecisions(It.IsAny<List<IFileInfo>>(), It.IsAny<IdentificationOverrides>(), It.IsAny<ImportDecisionMakerInfo>(), It.IsAny<ImportDecisionMakerConfig>()))
+                  .Returns(imported);
+
+            Mocker.GetMock<IImportApprovedTracks>()
+                  .Setup(s => s.Import(It.IsAny<List<ImportDecision<LocalTrack>>>(), true, null, ImportMode.Auto))
+                  .Callback(WasImportedResponse)
+                  .Returns(imported.Select(i => new ImportResult(i) { ExtrasError = extrasError }).ToList());
+
+            Subject.ProcessRootFolder(DiskProvider.GetDirectoryInfo(_droneFactory));
+
+            DiskProvider.FolderExists(_subFolders[0]).Should().Be(kept);
+        }
+
         [TestCase("_UNPACK_")]
         [TestCase("_FAILED_")]
         public void should_remove_unpack_from_folder_name(string prefix)

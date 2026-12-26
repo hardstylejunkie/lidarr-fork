@@ -94,10 +94,15 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
             }
 
             ParsedAlbumInfo downloadClientItemInfo = null;
+            string downloadClientReleaseGroup = null;
 
             if (downloadClientItem != null)
             {
                 downloadClientItemInfo = Parser.Parser.ParseAlbumTitle(downloadClientItem.Title);
+
+                // Titles the album parser rejects (dotted "Artist.Album.2000.WEB.FLAC.16-bit.44.1kHz-GROUP") still end in
+                // their group; without it the file is stored with none and every later copy of the release is an upgrade
+                downloadClientReleaseGroup = Parser.Parser.ParseTrailingReleaseGroup(downloadClientItem.Title);
             }
 
             var i = 1;
@@ -108,6 +113,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
                 var localTrack = new LocalTrack
                 {
                     DownloadClientAlbumInfo = downloadClientItemInfo,
+                    DownloadClientReleaseGroup = downloadClientReleaseGroup,
                     FolderAlbumInfo = folderInfo,
                     Path = file.FullName,
                     Size = file.Length,

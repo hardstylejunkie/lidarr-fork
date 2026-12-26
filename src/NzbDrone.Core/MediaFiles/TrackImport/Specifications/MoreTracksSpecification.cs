@@ -19,10 +19,14 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Specifications
         {
             var existingRelease = item.AlbumRelease.Album.Value.AlbumReleases.Value.Single(x => x.Monitored);
             var existingTrackCount = existingRelease.Tracks.Value.Count(x => x.HasFile);
+
+            // Only files that matched a track replace one: a bonus file left in place must not make up for a missing track
+            var newTrackCount = item.TrackMapping?.Mapping.Values.Select(x => x.Item1).Distinct().Count() ?? item.TrackCount;
+
             if (item.AlbumRelease.Id != existingRelease.Id &&
-                item.TrackCount < existingTrackCount)
+                newTrackCount < existingTrackCount)
             {
-                _logger.Debug($"This release has fewer tracks ({item.TrackCount}) than existing {existingRelease} ({existingTrackCount}). Skipping {item}");
+                _logger.Debug($"This release has fewer tracks ({newTrackCount}) than existing {existingRelease} ({existingTrackCount}). Skipping {item}");
                 return Decision.Reject("Has fewer tracks than existing release");
             }
 

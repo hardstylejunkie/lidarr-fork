@@ -15,6 +15,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
         public QualityModel Quality { get; set; }
         public int IndexerFlags { get; set; }
         public string DownloadId { get; set; }
+        public string ReleaseGroup { get; set; }
         public bool DisableReleaseSwitching { get; set; }
 
         public bool Equals(ManualImportFile other)

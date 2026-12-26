@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.MediaFiles.TrackImport.Identification;
 using NzbDrone.Core.Music;
 using NzbDrone.Core.Qualities;
@@ -19,6 +20,7 @@ namespace NzbDrone.Core.Parser.Model
         public ParsedTrackInfo FileTrackInfo { get; set; }
         public ParsedAlbumInfo FolderAlbumInfo { get; set; }
         public ParsedAlbumInfo DownloadClientAlbumInfo { get; set; }
+        public string DownloadClientReleaseGroup { get; set; }
         public List<string> AcoustIdResults { get; set; }
         public Artist Artist { get; set; }
         public Album Album { get; set; }
@@ -32,6 +34,12 @@ namespace NzbDrone.Core.Parser.Model
         public bool SceneSource { get; set; }
         public string ReleaseGroup { get; set; }
         public string SceneName { get; set; }
+
+        // manual import with "Replace existing files" ticked: fewer tracks than before are fine
+        public bool ReplaceConfirmed { get; set; }
+
+        // homelab fork: the folder the album's kept files live in (AlbumFolderService), set by ImportApprovedTracks
+        public AlbumFolder KeptAlbumFolder { get; set; }
 
         public override string ToString()
         {

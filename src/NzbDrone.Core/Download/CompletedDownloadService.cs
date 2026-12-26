@@ -125,6 +125,17 @@ namespace NzbDrone.Core.Download
             var outputPath = trackedDownload.ImportItem.OutputPath.FullPath;
             var importResults = _downloadedTracksImportService.ProcessPath(outputPath, ImportMode.Auto, trackedDownload.RemoteAlbum.Artist, trackedDownload.ImportItem);
 
+            // homelab fork: completing the download lets the download client delete it, with the only copy of what is missing
+            var extrasErrors = importResults.Where(x => x.ExtrasError != null).ToList();
+
+            if (extrasErrors.Any())
+            {
+                trackedDownload.State = TrackedDownloadState.ImportFailed;
+                trackedDownload.Warn(new TrackedDownloadStatusMessage("Tracks are imported, but not all extra files. The download is kept", extrasErrors.Select(x => x.ExtrasError).Distinct().ToList()));
+
+                return;
+            }
+
             if (VerifyImport(trackedDownload, importResults))
             {
                 return;

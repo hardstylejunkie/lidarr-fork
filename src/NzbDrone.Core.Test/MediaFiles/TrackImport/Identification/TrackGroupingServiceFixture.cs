@@ -295,6 +295,72 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Identification
         }
 
         [Test]
+        public void should_group_the_same_way_in_any_order()
+        {
+            var results = new List<string>();
+
+            for (var turn = 0; turn < 6; turn++)
+            {
+                var files = GivenTracks(@"C:\Music\incoming".AsOsAgnostic(), "Example", "Greatest Hits", 6);
+                var ids = new[] { ("a", "ra"), ("b", "rb"), (null, "rb"), (null, null), ("a", null), ("b", null) };
+
+                for (var i = 0; i < ids.Length; i++)
+                {
+                    files[i].FileTrackInfo.AlbumMBId = ids[i].Item1;
+                    files[i].FileTrackInfo.ReleaseMBId = ids[i].Item2;
+                    files[i].FileTrackInfo.ArtistTitle = i == 3 ? "Example feat. Guest" : "Example";
+                    files[i].Path = $"{i}";
+                }
+
+                var groups = Subject.GroupTracks(files.Skip(turn).Concat(files.Take(turn)).ToList());
+                results.Add(string.Join(" | ", groups.Select(x => string.Join(",", x.LocalTracks.Select(t => t.Path).OrderBy(t => t))).OrderBy(x => x)));
+            }
+
+            results.Distinct().Should().ContainSingle();
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void should_keep_a_release_together_when_one_album_id_is_missing(bool reverse)
+        {
+            var files = GivenTracks(@"C:\Music\incoming".AsOsAgnostic(), "Example", "Greatest Hits", 3);
+            files[0].FileTrackInfo.AlbumMBId = "bbc45e2b-6916-42a0-87d6-5ee2c8c2e155";
+            files[1].FileTrackInfo.AlbumMBId = "5aa59aa2-597e-41ce-8469-b6436dcffa18";
+            files[0].FileTrackInfo.ReleaseMBId = "178bfcf2-0142-46ef-99d0-9c063500750e";
+            files[1].FileTrackInfo.ReleaseMBId = files[2].FileTrackInfo.ReleaseMBId = "035f1998-da24-4cc1-8567-2d5058a5711f";
+            if (reverse)
+            {
+                files.Reverse();
+            }
+
+            var result = Subject.GroupTracks(files);
+            TestContext.WriteLine($"CASE reverse {reverse}, groups {string.Join(",", result.Select(x => x.LocalTracks.Count))}");
+            result.Should().HaveCount(2);
+            result.Select(x => x.LocalTracks.Count).Should().BeEquivalentTo(1, 2);
+        }
+
+        [Test]
+        public void should_not_merge_albums_with_different_musicbrainz_ids()
+        {
+            var root = @"C:\music\incoming".AsOsAgnostic();
+            var solo = GivenTracks(root, "Simon", "Greatest Hits", 4);
+            var duo = GivenTracks(root, "Simon & Garfunkel", "Greatest Hits", 5);
+            foreach (var t in solo)
+            {
+                t.FileTrackInfo.AlbumMBId = "bbc45e2b-6916-42a0-87d6-5ee2c8c2e155";
+            }
+
+            foreach (var t in duo)
+            {
+                t.FileTrackInfo.AlbumMBId = "5aa59aa2-597e-41ce-8469-b6436dcffa18";
+            }
+
+            solo.AddRange(duo);
+            TrackGroupingService.LooksLikeSingleRelease(solo).Should().BeFalse();
+            Subject.GroupTracks(solo).Should().HaveCount(2);
+        }
+
+        [Test]
         public void should_separate_two_albums_by_different_artists_in_same_directory()
         {
             var tracks = GivenTracks($"C:\\music\\incoming".AsOsAgnostic(), "artist1", "album1", 10);

@@ -75,6 +75,37 @@ namespace NzbDrone.Core.Test.MediaFiles
         }
 
         [Test]
+        public void should_not_rank_a_better_revision_above_a_better_quality()
+        {
+            var profile = _artist.QualityProfile.Value;
+            profile.Items = Qualities.QualityFixture.GetDefaultQualities(Quality.MP3_320, Quality.FLAC);
+            profile.UpgradeAllowed = true;
+            var lossless = new QualityModel(Quality.FLAC);
+            var lossy = new QualityModel(Quality.MP3_320, new Revision(real: 1));
+            GivenFiles(GivenFile(1, lossless, "A"), GivenFile(1, lossy, "B"));
+            var spec = new NzbDrone.Core.DecisionEngine.Specifications.UpgradableSpecification(null, TestLogger);
+            var svc = new AlbumFileSummaryService(Mocker.GetMock<IMediaFileService>().Object, Mocker.GetMock<ICustomFormatService>().Object, Mocker.GetMock<ICustomFormatCalculationService>().Object, spec);
+            var summary = svc.GetSummariesByArtist(_artist)[1];
+            spec.QualityCutoffNotMet(profile, lossy).Should().BeTrue();
+            summary.QualityCutoffNotMet.Should().BeTrue();
+        }
+
+        [TestCase(0)]
+        [TestCase(1)]
+        public void should_sort_albums_in_quality_profile_order(int real)
+        {
+            var profile = _artist.QualityProfile.Value;
+            profile.Items = Qualities.QualityFixture.GetDefaultQualities(Quality.MP3_320, Quality.FLAC);
+            var lower = new QualityModel(Quality.MP3_320, new Revision(real: real));
+            var higher = new QualityModel(Quality.FLAC);
+            GivenFiles(GivenFile(1, lower, "A"), GivenFile(2, higher, "B"));
+            var summaries = Subject.GetSummariesByArtist(_artist);
+            TestContext.WriteLine($"CASE sort REAL {real}, MP3 {summaries[1].QualityWeight}, FLAC {summaries[2].QualityWeight}");
+            new QualityModelComparer(profile).Compare(lower, higher).Should().BeNegative();
+            summaries[1].QualityWeight.Should().BeLessThan(summaries[2].QualityWeight);
+        }
+
+        [Test]
         public void should_surface_weakest_quality_and_minimum_score()
         {
             GivenFiles(

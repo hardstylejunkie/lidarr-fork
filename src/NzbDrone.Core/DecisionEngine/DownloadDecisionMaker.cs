@@ -9,6 +9,7 @@ using NzbDrone.Core.CustomFormats;
 using NzbDrone.Core.DecisionEngine.Specifications;
 using NzbDrone.Core.Download.Aggregation;
 using NzbDrone.Core.IndexerSearch.Definitions;
+using NzbDrone.Core.Music;
 using NzbDrone.Core.Parser;
 using NzbDrone.Core.Parser.Model;
 
@@ -73,12 +74,14 @@ namespace NzbDrone.Core.DecisionEngine
                 try
                 {
                     var parsedAlbumInfo = Parser.Parser.ParseAlbumTitle(report.Title);
+                    var parsedWithCriteria = false;
 
                     if (parsedAlbumInfo == null && searchCriteria != null)
                     {
                         parsedAlbumInfo = Parser.Parser.ParseAlbumTitleWithSearchCriteria(report.Title,
                             searchCriteria.Artist,
                             searchCriteria.Albums);
+                        parsedWithCriteria = true;
                     }
 
                     if (parsedAlbumInfo != null && !parsedAlbumInfo.ArtistName.IsNullOrWhiteSpace())
@@ -86,10 +89,17 @@ namespace NzbDrone.Core.DecisionEngine
                         var remoteAlbum = _parsingService.Map(parsedAlbumInfo, searchCriteria);
                         remoteAlbum.Release = report;
 
+                        // homelab fork: the search criteria find artist and album anywhere in the name, also in a remix pack
+                        if (parsedWithCriteria && _parsingService.NamesAnotherVersion(remoteAlbum))
+                        {
+                            _logger.Debug("{0} is not {1}", report.Title, parsedAlbumInfo.AlbumTitle);
+                            remoteAlbum.Albums = new List<Album>();
+                        }
+
                         _aggregationService.Augment(remoteAlbum);
 
                         // try parsing again using the search criteria, in case it parsed but parsed incorrectly
-                        if ((remoteAlbum.Artist == null || remoteAlbum.Albums.Empty()) && searchCriteria != null)
+                        if ((remoteAlbum.Artist == null || remoteAlbum.Albums.Empty()) && searchCriteria != null && !parsedWithCriteria)
                         {
                             _logger.Debug("Artist/Album null for {0}, reparsing with search criteria", report.Title);
                             var parsedAlbumInfoWithCriteria = Parser.Parser.ParseAlbumTitleWithSearchCriteria(report.Title,
@@ -98,7 +108,16 @@ namespace NzbDrone.Core.DecisionEngine
 
                             if (parsedAlbumInfoWithCriteria != null && parsedAlbumInfoWithCriteria.ArtistName.IsNotNullOrWhiteSpace())
                             {
-                                remoteAlbum = _parsingService.Map(parsedAlbumInfoWithCriteria, searchCriteria);
+                                var remoteAlbumWithCriteria = _parsingService.Map(parsedAlbumInfoWithCriteria, searchCriteria);
+
+                                if (_parsingService.NamesAnotherVersion(remoteAlbumWithCriteria))
+                                {
+                                    _logger.Debug("{0} is not {1}, not reparsing", report.Title, parsedAlbumInfoWithCriteria.AlbumTitle);
+                                }
+                                else
+                                {
+                                    remoteAlbum = remoteAlbumWithCriteria;
+                                }
                             }
                         }
 

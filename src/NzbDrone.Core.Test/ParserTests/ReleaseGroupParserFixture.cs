@@ -21,6 +21,11 @@ namespace NzbDrone.Core.Test.ParserTests
 
         [TestCase("Lil Wayne - I Am Not a Human Being 2 2013 CD FLAC 16-bit 44.1 kHz", null)]
         [TestCase("Noah Kahan - The Great Divide 2026 WEB FLAC 24-bit 96 kHz-StellarRift", "StellarRift")]
+        [TestCase("Disturbed.The.Sickness.2000.WEB.FLAC.16-bit.44.1kHz-StellarRift", "StellarRift")]
+        [TestCase("Mariah.Carey.Merry.Christmas.(Deluxe.Anniversary.Edition).2019.WEB.FLAC.24-bit.96kHz-StellarRift", "StellarRift")]
+        [TestCase("AC-DC.Back.In.Black.1980.WEB.FLAC.24-bit.96kHz-StellarRift", "StellarRift")]
+        [TestCase("A Day To Remember.Attack Of The Killer B-Sides.2010.WEB.FLAC.16-bit.44.1kHz.EP-StellarRift", "StellarRift")]
+        [TestCase("Adele - 30.2021.WEB-DL.24.bit-48kHz.FLAC-Smokindevil", "Smokindevil")]
         [TestCase("[01/29] \"The_Clash-Hits_Back-2CD-FLAC-2013-REETKEVER.par2\"", "REETKEVER")]
         [TestCase("[002+113] Bon_Jovi-Keep_The_Faith-2LP-24BIT-FLAC-1992-REETKEVER.part001.rar", "REETKEVER")]
 
@@ -28,6 +33,23 @@ namespace NzbDrone.Core.Test.ParserTests
         public void should_parse_release_group(string title, string expected)
         {
             Parser.Parser.ParseReleaseGroup(title).Should().Be(expected);
+        }
+
+        [TestCase("Disturbed.The.Sickness.2000.WEB.FLAC.24-bit.192kHz-StellarRift", "StellarRift")]
+        [TestCase("Imagine Dragons.Evolve.2017.WEB.FLAC.24-bit.44.1kHz-Jeditwo", "Jeditwo")]
+        [TestCase("Deep_Purple-Come_Taste_The_Band-REPACK-REISSUE-VINYL-FLAC-197x-KINDA", "KINDA")]
+        [TestCase("The Rolling Stones-Aftermath-24BIT-176.4KHZ-WEB-FLAC-TOASTY", "TOASTY")]
+        [TestCase("Disturbed-The_Sickness-2CD-FLAC-2000-GRP", "GRP")]
+        [TestCase("Merle Haggard 2004 Unforgettable - \"01-As Time Goes By.flac\"", null)]
+        [TestCase("MGMT-In the Afternoon-01-In the Afternoon.flac", null)]
+        [TestCase("Jimi Hendrix - Experience Hendrix-The Best Of Jimi Hendrix", null)]
+        [TestCase("Metallica-S&M2.2020.WEB-DL.24bit-48kHz.FLAC-R&H", null)]
+        [TestCase("[2004] We Are Not Alone", null)]
+        [TestCase("(2021) Infinity [FLAC]", null)]
+        [TestCase("Artist - Album (2005) [FLAC]", null)]
+        public void should_parse_trailing_release_group(string title, string expected)
+        {
+            Parser.Parser.ParseTrailingReleaseGroup(title).Should().Be(expected);
         }
 
         [TestCase("Show.Name.2009.S01.1080p.BluRay.DTS5.1.x264-D-Z0N3", "D-Z0N3")]

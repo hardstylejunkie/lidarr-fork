@@ -31,6 +31,7 @@ namespace NzbDrone.Core.MediaFiles
         private readonly ITrackService _trackService;
         private readonly IBuildFileNames _filenameBuilder;
         private readonly IDiskProvider _diskProvider;
+        private readonly IAlbumFolderService _albumFolderService;
         private readonly Logger _logger;
 
         public RenameTrackFileService(IArtistService artistService,
@@ -41,6 +42,7 @@ namespace NzbDrone.Core.MediaFiles
                                         ITrackService trackService,
                                         IBuildFileNames filenameBuilder,
                                         IDiskProvider diskProvider,
+                                        IAlbumFolderService albumFolderService,
                                         Logger logger)
         {
             _artistService = artistService;
@@ -51,6 +53,7 @@ namespace NzbDrone.Core.MediaFiles
             _trackService = trackService;
             _filenameBuilder = filenameBuilder;
             _diskProvider = diskProvider;
+            _albumFolderService = albumFolderService;
             _logger = logger;
         }
 
@@ -78,6 +81,9 @@ namespace NzbDrone.Core.MediaFiles
 
         private IEnumerable<RenameTrackFilePreview> GetPreviews(Artist artist, List<Track> tracks, List<TrackFile> files)
         {
+            // homelab fork: one folder per album, the one most of its files would get (AlbumFolderService)
+            var albumFolders = new Dictionary<int, AlbumFolder>();
+
             foreach (var f in files)
             {
                 var file = f;
@@ -92,6 +98,14 @@ namespace NzbDrone.Core.MediaFiles
 
                 var album = _albumService.GetAlbum(tracksInFile.First().AlbumId);
                 var newPath = _filenameBuilder.BuildTrackFilePath(tracksInFile, artist, album, file, Path.GetExtension(trackFilePath));
+
+                if (!albumFolders.TryGetValue(album.Id, out var albumFolder))
+                {
+                    albumFolder = _albumFolderService.GetRenameFolder(artist, album);
+                    albumFolders[album.Id] = albumFolder;
+                }
+
+                newPath = AlbumFolderService.Apply(artist, newPath, albumFolder);
 
                 if (!trackFilePath.PathEquals(newPath, StringComparison.Ordinal))
                 {

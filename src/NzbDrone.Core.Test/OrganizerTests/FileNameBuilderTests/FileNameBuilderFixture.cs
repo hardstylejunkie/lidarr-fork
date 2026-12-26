@@ -6,13 +6,16 @@ using System.Linq;
 using System.Threading;
 using FizzWare.NBuilder;
 using FluentAssertions;
+using Moq;
 using NUnit.Framework;
 using NzbDrone.Core.CustomFormats;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.Music;
 using NzbDrone.Core.Organizer;
+using NzbDrone.Core.Parser.Model;
 using NzbDrone.Core.Qualities;
 using NzbDrone.Core.Test.Framework;
+using NzbDrone.Test.Common;
 
 namespace NzbDrone.Core.Test.OrganizerTests.FileNameBuilderTests
 {
@@ -141,6 +144,89 @@ namespace NzbDrone.Core.Test.OrganizerTests.FileNameBuilderTests
         private void GivenReal()
         {
             _trackFile.Quality.Revision.Real = 1;
+        }
+
+        [Test]
+        public void should_use_the_source_of_the_scene_name_without_a_medium()
+        {
+            _release.Media.Clear();
+            _trackFile.SceneName = "Linkin_Park-Hybrid_Theory-WEB-FLAC-2000-GRP";
+            _namingConfig.StandardTrackFormat = "{Medium Short}";
+            Subject.BuildTrackFileName(new List<Track> { _track1 }, _artist, _album, _trackFile).Should().Be("WEB");
+        }
+
+        [TestCase("Linkin_Park-Hybrid_Theory_WEB_FLAC_2000-GRP", "Digital Media")]
+        [TestCase("Linkin_Park-Hybrid_Theory-2CD-FLAC-2000-GRP", "CD")]
+        public void should_find_the_source_between_underscores(string name, string hint)
+        {
+            NzbDrone.Core.MediaFiles.TrackImport.Identification.DistanceCalculator.GetMediaSourceHint(name).Should().Be(hint);
+        }
+
+        [TestCase("01-Linkin_Park-In_The_End.flac")]
+        [TestCase("01-Artist-Intro.flac")]
+        public void should_not_resolve_a_release_group_from_a_track_name(string name)
+        {
+            _trackFile.SceneName = null;
+            _trackFile.ReleaseGroup = null;
+            _trackFile.OriginalFilePath = name;
+            _trackFile.Path = "/music/Artist/Artist - Album (2000) [WEB][FLAC]-NoRlsGroup/01 - Intro.flac";
+            TrackFileReleaseInfo.ResolveReleaseGroup(_trackFile).Should().BeNull();
+        }
+
+        [Test]
+        public void should_put_a_new_album_from_mixed_sources_in_one_folder()
+        {
+            _artist.Path = @"C:\Music\Linkin Park".AsOsAgnostic();
+            _album.Id = 5;
+            _namingConfig.StandardTrackFormat = "{Album Title}-{Release Group}/{track:00} - {Track Title}";
+
+            var files = new[] { "ONE", "TWO", "TWO" }.Select((group, i) => new LocalTrack
+            {
+                Path = $@"C:\downloads\{group}\{i}.flac".AsOsAgnostic(),
+                Artist = _artist,
+                Album = _album,
+                Quality = new QualityModel(Quality.FLAC),
+                ReleaseGroup = group,
+                Tracks = new List<Track> { new Track { Title = "Song " + i, AbsoluteTrackNumber = i + 1, MediumNumber = 1, AlbumRelease = _track1.AlbumRelease } }
+            }).ToList();
+
+            var folder = new AlbumFolderService(Mock.Of<IMediaFileService>(), Subject).GetNewFolder(files);
+
+            folder.Name.Should().Be("Hybrid Theory-TWO");
+            folder.Flat.Should().BeFalse();
+        }
+
+        [TestCase("ONE", "TWO")]
+        [TestCase("TWO", "TWO")]
+        public void should_give_mixed_sources_one_destination(string left, string right)
+        {
+            _artist.Path = @"C:\Music\Linkin Park".AsOsAgnostic();
+            _album.Id = 5;
+            _namingConfig.StandardTrackFormat = "{Album Title}-{Release Group}/{track:00} - {Track Title}";
+            var files = new[] { left, right }.Select((group, i) => new LocalTrack
+            {
+                Path = $@"C:\downloads\{group}\{i}.flac".AsOsAgnostic(),
+                Artist = _artist,
+                Album = _album,
+                Quality = new QualityModel(Quality.FLAC),
+                ReleaseGroup = group,
+                Tracks = new List<Track> { new Track { Id = i + 1, Title = "Song " + i, AbsoluteTrackNumber = i + 1, MediumNumber = 1, AlbumRelease = _track1.AlbumRelease } }
+            }).ToList();
+
+            var media = new Mock<IMediaFileService>();
+            media.Setup(s => s.GetFilesByAlbum(_album.Id)).Returns(new List<TrackFile>());
+            var service = new AlbumFolderService(media.Object, Subject);
+            var folder = service.GetKeptFolder(_artist, _album.Id, files.SelectMany(f => f.Tracks).Select(t => t.Id).ToList()) ?? service.GetNewFolder(files);
+            var dest = files.Select(f =>
+            {
+                var trackFile = new TrackFile { Artist = _artist, Album = _album, Tracks = f.Tracks, Path = f.Path, ReleaseGroup = f.ReleaseGroup, Quality = f.Quality };
+                var path = Subject.BuildTrackFilePath(f.Tracks, _artist, _album, trackFile, ".flac", _namingConfig);
+                return AlbumFolderService.Apply(_artist, path, folder);
+            }).ToList();
+
+            TestContext.WriteLine($"CASE new paths {string.Join(" + ", dest)}");
+            dest.Distinct().Should().HaveCount(2);
+            dest.Select(x => Path.GetDirectoryName(x)).Distinct().Should().ContainSingle();
         }
 
         [Test]

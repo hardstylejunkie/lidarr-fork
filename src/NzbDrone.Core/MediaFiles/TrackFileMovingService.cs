@@ -37,6 +37,7 @@ namespace NzbDrone.Core.MediaFiles
         private readonly IEventAggregator _eventAggregator;
         private readonly IImportScript _scriptImportDecider;
         private readonly IConfigService _configService;
+        private readonly IAlbumFolderService _albumFolderService;
         private readonly Logger _logger;
 
         public TrackFileMovingService(ITrackService trackService,
@@ -51,6 +52,7 @@ namespace NzbDrone.Core.MediaFiles
                                       IEventAggregator eventAggregator,
                                       IImportScript scriptImportDecider,
                                       IConfigService configService,
+                                      IAlbumFolderService albumFolderService,
                                       Logger logger)
         {
             _trackService = trackService;
@@ -65,6 +67,7 @@ namespace NzbDrone.Core.MediaFiles
             _eventAggregator = eventAggregator;
             _scriptImportDecider = scriptImportDecider;
             _configService = configService;
+            _albumFolderService = albumFolderService;
             _logger = logger;
         }
 
@@ -73,6 +76,9 @@ namespace NzbDrone.Core.MediaFiles
             var tracks = _trackService.GetTracksByFileId(trackFile.Id);
             var album = _albumService.GetAlbum(trackFile.AlbumId);
             var filePath = _buildFileNames.BuildTrackFilePath(tracks, artist, album, trackFile, Path.GetExtension(trackFile.Path));
+
+            // homelab fork: a rename gathers the album's files in the folder most of them would get (AlbumFolderService)
+            filePath = AlbumFolderService.Apply(artist, filePath, _albumFolderService.GetRenameFolder(artist, album));
 
             EnsureTrackFolder(trackFile, artist, album, filePath);
 
@@ -83,7 +89,7 @@ namespace NzbDrone.Core.MediaFiles
 
         public TrackFile MoveTrackFile(TrackFile trackFile, LocalTrack localTrack)
         {
-            var filePath = _buildFileNames.BuildTrackFilePath(localTrack.Tracks, localTrack.Artist, localTrack.Album, trackFile, Path.GetExtension(trackFile.Path));
+            var filePath = KeepWithAlbum(localTrack, _buildFileNames.BuildTrackFilePath(localTrack.Tracks, localTrack.Artist, localTrack.Album, trackFile, Path.GetExtension(trackFile.Path)));
 
             EnsureTrackFolder(trackFile, localTrack, filePath);
 
@@ -94,7 +100,7 @@ namespace NzbDrone.Core.MediaFiles
 
         public TrackFile CopyTrackFile(TrackFile trackFile, LocalTrack localTrack)
         {
-            var filePath = _buildFileNames.BuildTrackFilePath(localTrack.Tracks, localTrack.Artist, localTrack.Album, trackFile, Path.GetExtension(trackFile.Path));
+            var filePath = KeepWithAlbum(localTrack, _buildFileNames.BuildTrackFilePath(localTrack.Tracks, localTrack.Artist, localTrack.Album, trackFile, Path.GetExtension(trackFile.Path)));
 
             EnsureTrackFolder(trackFile, localTrack, filePath);
 
@@ -168,6 +174,27 @@ namespace NzbDrone.Core.MediaFiles
             _mediaFileAttributeService.SetFilePermissions(destinationFilePath);
 
             return trackFile;
+        }
+
+        // homelab fork: an import joins the folder the album's kept files are in (AlbumFolderService)
+        private string KeepWithAlbum(LocalTrack localTrack, string filePath)
+        {
+            var folder = localTrack.KeptAlbumFolder;
+            var kept = AlbumFolderService.Apply(localTrack.Artist, filePath, folder);
+
+            if (folder is { Flat: true } && kept != filePath && _diskProvider.FileExists(kept))
+            {
+                // a flat album folder already holds that name (same number and title on another disc): keep the
+                // format's disc subfolder instead of failing the import
+                kept = AlbumFolderService.Apply(localTrack.Artist, filePath, new AlbumFolder { Name = folder.Name, Flat = false });
+            }
+
+            if (kept != filePath)
+            {
+                _logger.Debug("Keeping {0} with the album's other files: {1} instead of {2}", localTrack, kept, filePath);
+            }
+
+            return kept;
         }
 
         private void EnsureTrackFolder(TrackFile trackFile, LocalTrack localTrack, string filePath)

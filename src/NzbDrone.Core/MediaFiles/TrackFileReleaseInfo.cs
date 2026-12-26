@@ -11,6 +11,14 @@ namespace NzbDrone.Core.MediaFiles
         // library imports from disk) still expose their release details.
         public static string ResolveReleaseTitle(TrackFile trackFile)
         {
+            return ResolveReleaseTitle(trackFile, out _);
+        }
+
+        // isTrackName: nothing better than the name of the track's own file was found
+        private static string ResolveReleaseTitle(TrackFile trackFile, out bool isTrackName)
+        {
+            isTrackName = false;
+
             if (trackFile.SceneName.IsNotNullOrWhiteSpace())
             {
                 return trackFile.SceneName;
@@ -38,14 +46,24 @@ namespace NzbDrone.Core.MediaFiles
                 parent = Path.GetDirectoryName(parent);
             }
 
+            isTrackName = true;
+
             return releaseTitle;
         }
 
         public static string ResolveReleaseGroup(TrackFile trackFile)
         {
-            var releaseGroup = trackFile.ReleaseGroup.IsNotNullOrWhiteSpace()
-                ? trackFile.ReleaseGroup
-                : Parser.Parser.ParseReleaseGroup(ResolveReleaseTitle(trackFile));
+            var releaseGroup = trackFile.ReleaseGroup;
+
+            if (releaseGroup.IsNullOrWhiteSpace())
+            {
+                // The end of a track name is a word of its title ("01-Artist-Intro.flac"), unless release tags come before it
+                var releaseTitle = ResolveReleaseTitle(trackFile, out var isTrackName);
+
+                releaseGroup = isTrackName
+                    ? Parser.Parser.ParseTrailingReleaseGroup(releaseTitle)
+                    : Parser.Parser.ParseReleaseGroup(releaseTitle);
+            }
 
             // Legacy library convention: a literal "NoRlsGroup" suffix documents that no
             // release group is known — treat it as absent so those files score No-RlsGroup

@@ -318,6 +318,149 @@ namespace NzbDrone.Core.Test.Extras
             }
 
             [Test]
+            public void should_not_collect_extras_of_other_downloads_for_a_loose_track()
+            {
+                var category = @"C:\downloads".AsOsAgnostic();
+                var other = Path.Combine(category, "Other-WEB-FLAC-GRP");
+                var track = NewTrack(_album, _albumDir, "single.flac", category);
+                var unrelated = Path.Combine(other, "cover.jpg");
+                SetupFilesUnderCommonDir(category, track.Path, Path.Combine(other, "a.flac"), unrelated);
+                Mocker.GetMock<IDiskProvider>().Setup(x => x.GetDirectories(category)).Returns(new[] { other });
+                Subject.ImportAlbumExtras(new List<ImportDecision<LocalTrack>> { new ImportDecision<LocalTrack>(track) });
+                Mocker.GetMock<IDiskTransferService>().Verify(x => x.TransferFile(unrelated, It.IsAny<string>(), It.IsAny<TransferMode>(), It.IsAny<bool>()), Times.Never);
+            }
+
+            [TestCase("downloads")]
+            [TestCase("complete")]
+            [TestCase("music")]
+            [TestCase("lidarr")]
+            [TestCase("!slskd_dl")]
+            public void should_not_collect_what_is_left_between_separate_downloads(string categoryName)
+            {
+                var category = Path.Combine(@"C:\data".AsOsAgnostic(), categoryName);
+                var a = NewTrack(_album, _albumDir, "a.flac", Path.Combine(category, "Artist-TT-WEB-FLAC-1995-GRPA"));
+                var b = NewTrack(_album, _albumDir, "b.flac", Path.Combine(category, "Artist-TT-WEB-FLAC-1995-GRPB"));
+                var own = Path.Combine(category, "Artist-TT-WEB-FLAC-1995-GRPA", "cover.jpg");
+                SetupFilesUnderCommonDir(category, a.Path, b.Path, own, Path.Combine(category, "Other-WEB-FLAC-2001-GRP", "cover.jpg"), Path.Combine(category, "folder.jpg"));
+
+                Subject.ImportAlbumExtras(new List<ImportDecision<LocalTrack>> { new ImportDecision<LocalTrack>(a), new ImportDecision<LocalTrack>(b) });
+
+                Mocker.GetMock<IDiskTransferService>().Verify(x => x.TransferFile(own, Path.Combine(_albumDir, "cover.jpg"), It.IsAny<TransferMode>(), It.IsAny<bool>()), Times.Once);
+                Mocker.GetMock<IDiskTransferService>().VerifyNoOtherCalls();
+            }
+
+            [TestCase("Scans")]
+            [TestCase("Artwork_600dpi")]
+            [TestCase("CD2")]
+            public void should_import_the_usual_folders_of_a_release_without_a_name(string folder)
+            {
+                var obfuscated = @"C:\data\a8f7d6e5c4b3".AsOsAgnostic();
+                var track = NewTrack(_album, _albumDir, "a.flac", obfuscated);
+                var scan = Path.Combine(obfuscated, folder, "front.jpg");
+                SetupFilesUnderCommonDir(obfuscated, track.Path, scan);
+
+                Subject.ImportAlbumExtras(new List<ImportDecision<LocalTrack>> { new ImportDecision<LocalTrack>(track) });
+
+                Mocker.GetMock<IDiskTransferService>().Verify(x => x.TransferFile(scan, Path.Combine(_albumDir, folder, "front.jpg"), It.IsAny<TransferMode>(), It.IsAny<bool>()), Times.Once);
+            }
+
+            [Test]
+            public void should_not_import_extras_for_tracks_without_an_album_folder()
+            {
+                var track = NewTrack(_album, _artist.Path, "a.flac", _downloadDir);
+                SetupFilesUnderCommonDir(_downloadDir, track.Path, Path.Combine(_downloadDir, "cover.jpg"));
+
+                Subject.ImportAlbumExtras(new List<ImportDecision<LocalTrack>> { new ImportDecision<LocalTrack>(track) });
+
+                Mocker.GetMock<IDiskTransferService>().VerifyNoOtherCalls();
+            }
+
+            [Test]
+            public void should_import_extras_of_a_release_that_left_files_behind()
+            {
+                var track = NewTrack(_album, _albumDir, "01 - First seconds.flac", _downloadDir);
+                var cover = Path.Combine(_downloadDir, "cover.jpg");
+                SetupFilesUnderCommonDir(_downloadDir, track.Path, Path.Combine(_downloadDir, "02 - no upgrade.flac"), Path.Combine(_downloadDir, "03 - no upgrade.flac"), cover);
+
+                Subject.ImportAlbumExtras(new List<ImportDecision<LocalTrack>> { new ImportDecision<LocalTrack>(track) });
+
+                Mocker.GetMock<IDiskTransferService>().Verify(x => x.TransferFile(cover, Path.Combine(_albumDir, "cover.jpg"), It.IsAny<TransferMode>(), It.IsAny<bool>()), Times.Once);
+            }
+
+            [Test]
+            public void should_not_collect_extras_lying_between_loose_downloads()
+            {
+                var category = @"C:\downloads".AsOsAgnostic();
+                var track = NewTrack(_album, _albumDir, "single.flac", category);
+                SetupFilesUnderCommonDir(category, track.Path, Path.Combine(category, "another.flac"), Path.Combine(category, "another.jpg"));
+
+                Subject.ImportAlbumExtras(new List<ImportDecision<LocalTrack>> { new ImportDecision<LocalTrack>(track) });
+
+                Mocker.GetMock<IDiskTransferService>().VerifyNoOtherCalls();
+            }
+
+            [Test]
+            public void should_keep_album_art_in_the_album_folder_when_a_disc_folder_is_below_it()
+            {
+                var a = NewTrack(_album, _albumDir, "a.flac", _downloadDir);
+                var b = NewTrack(_album, Path.Combine(_albumDir, "CD2"), "b.flac", _downloadDir);
+                var cover = Path.Combine(_downloadDir, "cover.jpg");
+                SetupFilesUnderCommonDir(_downloadDir, a.Path, b.Path, cover);
+                Subject.ImportAlbumExtras(new List<ImportDecision<LocalTrack>> { new ImportDecision<LocalTrack>(a), new ImportDecision<LocalTrack>(b) });
+                Mocker.GetMock<IDiskTransferService>().Verify(x => x.TransferFile(cover, Path.Combine(_albumDir, "cover.jpg"), It.IsAny<TransferMode>(), It.IsAny<bool>()), Times.Once);
+            }
+
+            [Test]
+            public void should_keep_the_logs_of_both_discs_in_a_flat_album_folder()
+            {
+                var cd1 = Path.Combine(_downloadDir, "CD1");
+                var cd2 = Path.Combine(_downloadDir, "CD2");
+                var a = NewTrack(_album, _albumDir, "a.flac", cd1);
+                var b = NewTrack(_album, _albumDir, "b.flac", cd2);
+                SetupFilesUnderCommonDir(_downloadDir, a.Path, b.Path, Path.Combine(cd1, "eac.log"), Path.Combine(cd2, "eac.log"));
+                Mocker.GetMock<IDiskProvider>().Setup(x => x.GetDirectories(_downloadDir)).Returns(new[] { cd1, cd2 });
+                Subject.ImportAlbumExtras(new List<ImportDecision<LocalTrack>> { new ImportDecision<LocalTrack>(a), new ImportDecision<LocalTrack>(b) });
+                Mocker.GetMock<IDiskTransferService>().Verify(x => x.TransferFile(It.IsAny<string>(), Path.Combine(_albumDir, "eac.log"), It.IsAny<TransferMode>(), true), Times.AtMostOnce);
+            }
+
+            [TestCase(false)]
+            [TestCase(true)]
+            public void should_not_come_back_to_a_skipped_folder(bool secondSource)
+            {
+                var category = @"C:\downloads".AsOsAgnostic();
+                var first = Path.Combine(category, "First");
+                var second = Path.Combine(category, "Second");
+                var other = Path.Combine(first, "Other");
+                var a = NewTrack(_album, _albumDir, "01.flac", first);
+                var b = NewTrack(_album, _albumDir, "02.flac", second);
+                var unrelated = Path.Combine(other, "cover.jpg");
+                SetupFilesUnderCommonDir(category, a.Path, b.Path, Path.Combine(other, "unrelated.flac"), unrelated);
+                Mocker.GetMock<IDiskProvider>().Setup(x => x.GetDirectories(category)).Returns(new[] { first, second });
+                Mocker.GetMock<IDiskProvider>().Setup(x => x.GetDirectories(first)).Returns(new[] { other });
+                var selected = new List<ImportDecision<LocalTrack>> { new ImportDecision<LocalTrack>(a) };
+                if (secondSource)
+                {
+                    selected.Add(new ImportDecision<LocalTrack>(b));
+                }
+
+                Subject.ImportAlbumExtras(selected);
+                Mocker.GetMock<IDiskTransferService>().Verify(x => x.TransferFile(unrelated, It.IsAny<string>(), It.IsAny<TransferMode>(), It.IsAny<bool>()), Times.Never);
+            }
+
+            [Test]
+            public void should_not_collect_artwork_another_download_left_behind()
+            {
+                var category = @"C:\downloads".AsOsAgnostic();
+                var other = Path.Combine(category, "Other-WEB-FLAC-GRP");
+                var track = NewTrack(_album, _albumDir, "single.flac", category);
+                var unrelated = Path.Combine(other, "cover.jpg");
+                SetupFilesUnderCommonDir(category, track.Path, unrelated);
+                Mocker.GetMock<IDiskProvider>().Setup(x => x.GetDirectories(category)).Returns(new[] { other });
+                Subject.ImportAlbumExtras(new List<ImportDecision<LocalTrack>> { new ImportDecision<LocalTrack>(track) });
+                Mocker.GetMock<IDiskTransferService>().Verify(x => x.TransferFile(unrelated, It.IsAny<string>(), It.IsAny<TransferMode>(), It.IsAny<bool>()), Times.Never);
+            }
+
+            [Test]
             public void should_import_extras_from_download_location()
             {
                 SetupFilesUnderCommonDir(_downloadDir, _approvedDownloadDecisions.Select(d => d.Item.Path).Concat(_downloadDirExtraFiles));
@@ -359,6 +502,113 @@ namespace NzbDrone.Core.Test.Extras
                         It.IsAny<TransferMode>(),
                         It.IsAny<bool>()),
                     Times.Never);
+            }
+
+            [Test]
+            public void should_not_scan_category_dir_when_tracks_come_from_separate_downloads()
+            {
+                var categoryDir = @"C:\temp\downloads".AsOsAgnostic();
+                var downloadA = Path.Combine(categoryDir, "Artist-TT-WEB-FLAC-1995-GRPA");
+                var downloadB = Path.Combine(categoryDir, "Artist-TT-WEB-FLAC-1995-GRPB");
+                var otherDownload = Path.Combine(categoryDir, "Someone_Else-Other_Album-WEB-FLAC-2001-GRPC");
+
+                var trackA = NewTrack(_album, _albumDir, "01 - First seconds.flac", downloadA);
+                var trackB = NewTrack(_album, _albumDir, "02 - Second seconds.flac", downloadB);
+                var extraA = Path.Combine(downloadA, "cover.jpg");
+                var extraB = Path.Combine(downloadB, "album.cue");
+                var otherExtra = Path.Combine(otherDownload, "other.nfo");
+
+                SetupFilesUnderCommonDir(categoryDir, trackA.Path, trackB.Path, extraA, extraB, Path.Combine(otherDownload, "01 - other.flac"), otherExtra);
+                Mocker.GetMock<IDiskProvider>()
+                    .Setup(x => x.GetDirectories(It.Is<string>(arg => arg.AsOsAgnostic() == categoryDir)))
+                    .Returns(new[] { downloadA, downloadB, otherDownload });
+
+                Subject.ImportAlbumExtras(new List<ImportDecision<LocalTrack>>
+                {
+                    new ImportDecision<LocalTrack>(trackA),
+                    new ImportDecision<LocalTrack>(trackB),
+                });
+
+                Mocker.GetMock<IDiskTransferService>()
+                    .Verify(x => x.TransferFile(
+                        It.Is<string>(arg => arg.AsOsAgnostic() == otherExtra),
+                        It.IsAny<string>(),
+                        It.IsAny<TransferMode>(),
+                        It.IsAny<bool>()),
+                    Times.Never);
+
+                foreach (var sourcePath in new[] { extraA, extraB })
+                {
+                    Mocker.GetMock<IDiskTransferService>()
+                        .Verify(x => x.TransferFile(
+                            It.Is<string>(arg => arg.AsOsAgnostic() == sourcePath),
+                            It.Is<string>(arg => arg.AsOsAgnostic().StartsWith(_albumDir.AsOsAgnostic())),
+                            It.IsAny<TransferMode>(),
+                            It.IsAny<bool>()));
+                }
+            }
+
+            [Test]
+            public void should_scan_album_dir_of_multi_disc_download_with_extras_only_subdir()
+            {
+                var cd1 = Path.Combine(_downloadDir, "CD1");
+                var cd2 = Path.Combine(_downloadDir, "CD2");
+                var scans = Path.Combine(_downloadDir, "Scans");
+
+                var cd1Track = NewTrack(_album, Path.Combine(_albumDir, "CD 01"), "101 - Foo Track.flac", cd1);
+                var cd2Track = NewTrack(_album, Path.Combine(_albumDir, "CD 02"), "201 - Bar Track.flac", cd2);
+                var rootExtra = Path.Combine(_downloadDir, "album.cue");
+                var scan = Path.Combine(scans, "front.jpg");
+
+                SetupFilesUnderCommonDir(_downloadDir, cd1Track.Path, cd2Track.Path, rootExtra, scan);
+                Mocker.GetMock<IDiskProvider>()
+                    .Setup(x => x.GetDirectories(It.Is<string>(arg => arg.AsOsAgnostic() == _downloadDir)))
+                    .Returns(new[] { cd1, cd2, scans });
+
+                Subject.ImportAlbumExtras(new List<ImportDecision<LocalTrack>>
+                {
+                    new ImportDecision<LocalTrack>(cd1Track),
+                    new ImportDecision<LocalTrack>(cd2Track),
+                });
+
+                foreach (var sourcePath in new[] { rootExtra, scan })
+                {
+                    Mocker.GetMock<IDiskTransferService>()
+                        .Verify(x => x.TransferFile(
+                            It.Is<string>(arg => arg.AsOsAgnostic() == sourcePath),
+                            It.IsAny<string>(),
+                            It.IsAny<TransferMode>(),
+                            It.IsAny<bool>()));
+                }
+            }
+
+            [Test]
+            public void should_skip_decisions_whose_tracks_have_no_file()
+            {
+                var failedTrack = NewTrack(_album, _albumDir, "02 - Too long a title.flac", _downloadDir);
+                failedTrack.Tracks.Single().TrackFile = new LazyLoaded<TrackFile>(null);
+                _approvedDownloadDecisions.Add(new ImportDecision<LocalTrack>(failedTrack));
+
+                SetupFilesUnderCommonDir(_downloadDir, _approvedDownloadDecisions.Select(d => d.Item.Path).Concat(_downloadDirExtraFiles));
+
+                Subject.ImportAlbumExtras(_approvedDownloadDecisions);
+
+                Mocker.GetMock<IOtherExtraFileService>()
+                    .Verify(x => x.Upsert(It.Is<List<OtherExtraFile>>(arg => arg.Count == _downloadDirExtraFiles.Count)));
+            }
+
+            [Test]
+            public void should_do_nothing_when_no_track_got_a_file()
+            {
+                var failedTrack = _approvedDownloadDecisions.Single().Item;
+                failedTrack.Tracks.Single().TrackFile = new LazyLoaded<TrackFile>(null);
+
+                SetupFilesUnderCommonDir(_downloadDir, _approvedDownloadDecisions.Select(d => d.Item.Path).Concat(_downloadDirExtraFiles));
+
+                Subject.ImportAlbumExtras(_approvedDownloadDecisions);
+
+                Mocker.GetMock<IOtherExtraFileService>().VerifyNoOtherCalls();
+                Mocker.GetMock<IDiskTransferService>().VerifyNoOtherCalls();
             }
 
             [Test]

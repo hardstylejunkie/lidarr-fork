@@ -346,14 +346,14 @@ namespace NzbDrone.Core.Organizer
 
         private void AddMediumTokens(Dictionary<string, Func<TokenMatch, string>> tokenHandlers, Medium medium, TrackFile trackFile)
         {
-            tokenHandlers["{Medium Name}"] = m => medium.Name;
-            tokenHandlers["{Medium Format}"] = m => medium.Format;
+            tokenHandlers["{Medium Name}"] = m => medium?.Name ?? string.Empty;
+            tokenHandlers["{Medium Format}"] = m => medium?.Format ?? string.Empty;
             tokenHandlers["{Medium Short}"] = m => GetMediumShort(medium, trackFile);
         }
 
         private static string GetMediumShort(Medium medium, TrackFile trackFile)
         {
-            var format = medium.Format;
+            var format = medium?.Format;
 
             // New releases often lack a medium format in MusicBrainz — fall back to the
             // source named in the file's release title (scene name / original path / folder).

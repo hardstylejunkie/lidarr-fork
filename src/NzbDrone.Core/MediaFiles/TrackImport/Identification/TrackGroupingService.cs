@@ -66,10 +66,52 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Identification
             foreach (var group in unprocessed2.GroupBy(x => new { Artist = CollaborationKey(x.FileTrackInfo.ArtistTitle), x.FileTrackInfo.AlbumTitle }))
             {
                 _logger.Debug("Falling back to grouping by album+artist tag");
-                releases.Add(new LocalAlbumRelease(group.ToList()));
+                releases.AddRange(SplitByMusicBrainzId(group.ToList()).Select(x => new LocalAlbumRelease(x)));
             }
 
             return releases;
+        }
+
+        // Ids that contradict each other are different albums, whatever the names say: "Greatest Hits" of Simon and of
+        // Simon & Garfunkel.
+        private static IEnumerable<List<LocalTrack>> SplitByMusicBrainzId(List<LocalTrack> tracks)
+        {
+            string AlbumId(LocalTrack track) => track.FileTrackInfo.AlbumMBId;
+            string ReleaseId(LocalTrack track) => track.FileTrackInfo.ReleaseMBId;
+
+            return SplitById(tracks, AlbumId, ReleaseId).SelectMany(x => SplitById(x, ReleaseId, AlbumId));
+        }
+
+        private static List<List<LocalTrack>> SplitById(List<LocalTrack> tracks, Func<LocalTrack, string> id, Func<LocalTrack, string> otherId)
+        {
+            // sorted, so the order the files come in makes no difference
+            var groups = tracks.Where(x => id(x).IsNotNullOrWhiteSpace())
+                .GroupBy(id)
+                .OrderBy(x => x.Key, StringComparer.Ordinal)
+                .Select(x => x.ToList())
+                .ToList();
+
+            if (groups.Count < 2)
+            {
+                return new List<List<LocalTrack>> { tracks };
+            }
+
+            // A file without this id belongs with the files that share its other id, then with those of the same artist tag,
+            // then with the most files. Decided for all of them before any is added.
+            var homeless = tracks.Where(x => id(x).IsNullOrWhiteSpace())
+                .Select(track => new
+                {
+                    Track = track,
+                    Group = groups.OrderByDescending(g => otherId(track).IsNullOrWhiteSpace() ? 0 : g.Count(x => otherId(x) == otherId(track)))
+                        .ThenByDescending(g => g.Count(x => x.FileTrackInfo.ArtistTitle == track.FileTrackInfo.ArtistTitle))
+                        .ThenByDescending(g => g.Count)
+                        .First()
+                })
+                .ToList();
+
+            homeless.ForEach(x => x.Group.Add(x.Track));
+
+            return groups;
         }
 
         // Collaboration credits commonly ride along in the ARTIST tag of album tracks:

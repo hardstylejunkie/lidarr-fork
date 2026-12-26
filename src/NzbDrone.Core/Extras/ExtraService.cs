@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using NLog;
+using NzbDrone.Common;
 using NzbDrone.Common.Disk;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Core.Configuration;
@@ -30,6 +32,9 @@ namespace NzbDrone.Core.Extras
                                 IHandle<ArtistScannedEvent>,
                                 IHandle<ArtistRenamedEvent>
     {
+        // Folders a release has besides its tracks: "Scans", "Artwork (600 dpi)", "CD2", "Logs"
+        private static readonly Regex ReleaseSubfolderRegex = new Regex(@"(?<![a-z])(?:scans?|art|artworks?|covers?|booklets?|images?|pics?|pictures?|photos?|inlays?|inserts?|sleeves?|cd|dis[ck]|dvd|vinyl|side|logs?|cues?|extras?|bonus|info|nfo|docs?|proofs?|samples?|lyrics|videos?|playlists?|checksums?)(?![a-z])", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
         private readonly IMediaFileService _mediaFileService;
         private readonly IAlbumService _albumService;
         private readonly ITrackService _trackService;
@@ -65,67 +70,70 @@ namespace NzbDrone.Core.Extras
                 return;
             }
 
-            var trackDestinationDirs = importedTracks.SelectMany(x => x.Item.Tracks.Select(t => t.TrackFile.Value.Path))
-                .GroupBy(f => _diskProvider.GetParentFolder(f));
+            importedTracks = importedTracks.Where(x => x.Item.Tracks.Any() && x.Item.Tracks.All(t => t.TrackFile?.Value != null)).ToList();
 
-            var sourceDirs = importedTracks.GroupBy(x => _diskProvider.GetParentFolder(x.Item.Path));
-            if (!sourceDirs.Any())
+            if (!importedTracks.Any())
             {
                 return;
             }
 
-            string sourceRoot = null;
-            string destinationRoot = null;
+            var artistPath = importedTracks.First().Item.Artist.Path;
+            var sourceDirs = importedTracks.GroupBy(x => _diskProvider.GetParentFolder(x.Item.Path)).ToList();
+            var sourcePaths = sourceDirs.Select(x => x.Key).ToList();
+            var importedPaths = importedTracks.Select(x => x.Item.Path).ToHashSet(PathEqualityComparer.Instance);
+            var albumDestination = GetAlbumDestination(artistPath, importedTracks);
 
-            try
+            if (albumDestination == null)
             {
-                sourceRoot = GetCommonParent(sourceDirs.Select(x => x.Key));
-                destinationRoot = GetCommonParent(trackDestinationDirs.Select(x => x.Key));
-            }
-            catch (ArgumentException ex)
-            {
-                throw new InvalidOperationException("Common parent dir could not be found, extra files will not be imported", ex);
+                _logger.Debug("The tracks are not in an album folder below {0}, not importing album extras", artistPath);
+                return;
             }
 
             var extraFileImports = new Dictionary<string, AlbumExtraFileImport>();
-            var trackNames = importedTracks.Select(f => Path.GetFileNameWithoutExtension(f.Item.Path));
+            var trackNames = importedTracks.Select(f => Path.GetFileNameWithoutExtension(f.Item.Path)).ToList();
             var wantedExtensions = ExtraFileExtensionsList();
+            var skippedDirs = new List<string>();
 
             // extra files in track dirs for multi-CD releases
-            foreach (var sourceDirImports in sourceDirs)
+            foreach (var sourceDir in sourceDirs)
             {
-                var trackFilePath = sourceDirImports.First()
-                    .Item?.Tracks?.FirstOrDefault()?.TrackFile?.Value?.Path;
-                if (trackFilePath == null)
+                // a disc below this dir is a source of its own
+                var discsBelow = sourcePaths.Where(x => sourceDir.Key.IsParentPath(x)).ToList();
+                var files = FindExtras(sourceDir.Key, trackNames, wantedExtensions).Where(x => !discsBelow.Any(d => d.IsParentPath(x))).ToList();
+
+                if (!IsReleaseDir(sourceDir.Key, artistPath, sourcePaths, importedPaths, sourceDir.Count(), files))
                 {
+                    _logger.Debug("{0} holds other downloads too, not importing its extras", sourceDir.Key);
+                    skippedDirs.Add(sourceDir.Key);
                     continue;
                 }
 
-                var targetDir = sourceDirs.Count() == 1
-                    ? destinationRoot
-                    : _diskProvider.GetParentFolder(trackFilePath);
+                // next to the tracks that came from this dir; everything together when there is only one
+                var targetDir = sourceDirs.Count == 1 ? albumDestination : GetTrackDestination(artistPath, sourceDir) ?? albumDestination;
 
-                var trackDirExtras = FindAlbumExtrasInTrackDirs(sourceDirImports.Key, targetDir, trackNames, wantedExtensions);
-                foreach (var newExtraImport in trackDirExtras)
+                foreach (var file in files)
                 {
-                    _ = extraFileImports.TryAdd(newExtraImport.Key, newExtraImport.Value);
+                    extraFileImports.TryAdd(file, AlbumExtraFileImport.AtRelativePathFromSource(file, sourceDir.Key, targetDir));
                 }
             }
 
-            if (sourceDirs.Count() > 1)
+            if (sourceDirs.Count > 1)
             {
-                // look for common parent dir
-                var parentDirs = sourceDirs.GroupBy(x => _diskProvider.GetParentFolder(x.Key));
+                // discs of one download sit side by side in its album dir (Album/CD1, Album/CD2)
+                var parentDirs = sourcePaths.Select(x => _diskProvider.GetParentFolder(x)).Distinct(PathEqualityComparer.Instance).ToList();
 
-                if (parentDirs.Count() == 1)
+                // separate downloads sit side by side too, in the download client's category dir
+                if (parentDirs.Count == 1 && (IsNamedReleaseDir(parentDirs.Single(), artistPath) || sourcePaths.All(x => AlbumFolderService.IsDiscFolder(Path.GetFileName(x)))))
                 {
-                    var albumDirFiles = _diskProvider.GetFiles(parentDirs.Single().Key, true);
-                    var albumExtras = FilterAlbumExtraFiles(albumDirFiles, trackNames, wantedExtensions);
+                    var parentDir = parentDirs.Single();
+                    var files = FindExtras(parentDir, trackNames, wantedExtensions).Where(x => !skippedDirs.Any(d => d.IsParentPath(x))).ToList();
 
-                    foreach (var albumExtraFile in albumExtras.Where(x => !extraFileImports.ContainsKey(x)))
+                    if (IsReleaseDir(parentDir, artistPath, sourcePaths, importedPaths, 0, files))
                     {
-                        var newImport = AlbumExtraFileImport.AtRelativePathFromSource(albumExtraFile, sourceRoot, destinationRoot);
-                        extraFileImports.Add(albumExtraFile, newImport);
+                        foreach (var file in files)
+                        {
+                            extraFileImports.TryAdd(file, AlbumExtraFileImport.AtRelativePathFromSource(file, parentDir, albumDestination));
+                        }
                     }
                 }
             }
@@ -139,9 +147,14 @@ namespace NzbDrone.Core.Extras
 
         public void ImportTrack(LocalTrack localTrack, TrackFile trackFile, bool isReadOnly)
         {
-            ImportExtraFiles(localTrack, trackFile, isReadOnly);
-
-            CreateAfterTrackImport(localTrack.Artist, trackFile);
+            try
+            {
+                ImportExtraFiles(localTrack, trackFile, isReadOnly);
+            }
+            finally
+            {
+                CreateAfterTrackImport(localTrack.Artist, trackFile);
+            }
         }
 
         public void ImportExtraFiles(LocalTrack localTrack, TrackFile trackFile, bool isReadOnly)
@@ -177,6 +190,8 @@ namespace NzbDrone.Core.Extras
                 filteredFilenames.Add(matchingFilename);
             }
 
+            var failed = new List<string>();
+
             foreach (var matchingFilename in filteredFilenames)
             {
                 var matchingExtension = wantedExtensions.FirstOrDefault(e => matchingFilename.EndsWith(e));
@@ -202,7 +217,14 @@ namespace NzbDrone.Core.Extras
                 catch (Exception ex)
                 {
                     _logger.Warn(ex, "Failed to import extra file: {0}", matchingFilename);
+                    failed.Add(Path.GetFileName(matchingFilename));
                 }
+            }
+
+            if (failed.Any())
+            {
+                // the caller has to know: the download may be deleted after the import
+                throw new IOException($"Extra files not imported: {string.Join(", ", failed)}");
             }
         }
 
@@ -263,35 +285,9 @@ namespace NzbDrone.Core.Extras
             _ = _albumExtraManager.MoveFilesAfterRename(artist, message.RenamedFiles);
         }
 
-        private Dictionary<string, AlbumExtraFileImport> FindAlbumExtrasInTrackDirs(string sourceDir,
-            string targetDir,
-            IEnumerable<string> trackNames,
-            IEnumerable<string> wantedExtensions)
+        private IEnumerable<string> FindExtras(string dir, List<string> trackNames, List<string> wantedExtensions)
         {
-            var newImports = new Dictionary<string, AlbumExtraFileImport>();
-
-            var trackDirFiles = _diskProvider.GetFiles(sourceDir, false);
-            var trackDirExtraFiles = FilterAlbumExtraFiles(trackDirFiles, trackNames, wantedExtensions);
-            foreach (var trackDirExtra in trackDirExtraFiles)
-            {
-                var import = AlbumExtraFileImport.AtDestinationDir(trackDirExtra, targetDir);
-                newImports.Add(trackDirExtra, import);
-            }
-
-            // nested files under track dirs:
-            var subdirFiles = _diskProvider.GetFiles(sourceDir, true);
-            subdirFiles = FilterAlbumExtraFiles(subdirFiles, trackNames, wantedExtensions);
-
-            foreach (var subdirExtra in subdirFiles.Where(x => !newImports.ContainsKey(x)))
-            {
-                var extraFileDirectory = _diskProvider.GetParentFolder(subdirExtra);
-                var relative = sourceDir.GetRelativePath(extraFileDirectory);
-                var dest = Path.Combine(targetDir, relative);
-                var import = AlbumExtraFileImport.AtDestinationDir(subdirExtra, dest);
-                newImports.Add(subdirExtra, import);
-            }
-
-            return newImports;
+            return FilterAlbumExtraFiles(_diskProvider.GetFiles(dir, true), trackNames, wantedExtensions);
         }
 
         private static IEnumerable<string> FilterAlbumExtraFiles(IEnumerable<string> files,
@@ -302,6 +298,97 @@ namespace NzbDrone.Core.Extras
                 .Where(x =>
                     wantedExtensions.Any(ext => x.EndsWith(ext, StringComparison.InvariantCultureIgnoreCase))
                     && !trackFileNames.Any(t => t.Equals(Path.GetFileNameWithoutExtension(x), StringComparison.OrdinalIgnoreCase)));
+        }
+
+        // True for the folder of one release: scanning it for artwork, logs and scans is safe. A track lying loose in the
+        // download client's category dir, or tracks of one album taken from separate downloads, have a parent that holds
+        // other downloads, or what is left of them. Scanning that one would copy every download's extras into the album.
+        private bool IsReleaseDir(string dir, string artistPath, List<string> sourceDirs, HashSet<string> importedPaths, int importedFromDir, List<string> extras)
+        {
+            var leftBehind = _diskProvider.GetFiles(dir, true)
+                .Where(x => IsAudio(x) && !importedPaths.Contains(x))
+                .Select(x => _diskProvider.GetParentFolder(x))
+                .ToList();
+
+            // audio in a folder that nothing was imported from
+            if (leftBehind.Any(x => !x.PathEquals(dir) && !sourceDirs.Any(s => s.PathEquals(x))))
+            {
+                return false;
+            }
+
+            var named = Parser.Parser.ParseAlbumTitle(Path.GetFileName(dir)) != null;
+
+            // a few files of the release itself may be left behind (a bonus track, one that is no upgrade)
+            if (!named && leftBehind.Count(x => x.PathEquals(dir)) * 2 > importedFromDir)
+            {
+                return false;
+            }
+
+            // A folder that isn't named like a release may be the category dir, where the folder next to the track is what
+            // another download left after its import
+            return IsNamedReleaseDir(dir, artistPath) || extras.All(x => IsPartOfRelease(dir, x, sourceDirs));
+        }
+
+        private static bool IsNamedReleaseDir(string dir, string artistPath)
+        {
+            return artistPath.IsParentPath(dir) || Parser.Parser.ParseAlbumTitle(Path.GetFileName(dir)) != null;
+        }
+
+        private bool IsPartOfRelease(string dir, string file, List<string> sourceDirs)
+        {
+            if (_diskProvider.GetParentFolder(file).PathEquals(dir) || sourceDirs.Any(x => !x.PathEquals(dir) && x.IsParentPath(file)))
+            {
+                return true;
+            }
+
+            var subfolder = SplitPath(dir.GetRelativePath(file)).First();
+
+            return ReleaseSubfolderRegex.IsMatch(subfolder) && Parser.Parser.ParseAlbumTitle(subfolder) == null;
+        }
+
+        private static bool IsAudio(string path)
+        {
+            return MediaFileExtensions.Extensions.Contains(Path.GetExtension(path));
+        }
+
+        // The folder the album's extras belong in: the one its tracks have in common, below the artist folder. When an
+        // import is spread over several album folders, the one that got most tracks. Never the artist folder itself.
+        private string GetAlbumDestination(string artistPath, IEnumerable<ImportDecision<LocalTrack>> tracks)
+        {
+            var dirs = tracks.SelectMany(x => x.Item.Tracks)
+                .Select(x => _diskProvider.GetParentFolder(x.TrackFile.Value.Path))
+                .Where(x => artistPath.IsParentPath(x))
+                .ToList();
+
+            if (dirs.Empty())
+            {
+                return null;
+            }
+
+            var albumFolder = dirs.Select(x => SplitPath(artistPath.GetRelativePath(x)))
+                .GroupBy(x => x[0])
+                .OrderByDescending(x => x.Count())
+                .First()
+                .ToList();
+
+            var common = albumFolder.Aggregate((x, y) => x.Zip(y).TakeWhile(z => z.First == z.Second).Select(z => z.First).ToArray());
+
+            return Path.Combine(new[] { artistPath }.Concat(common).ToArray());
+        }
+
+        private string GetTrackDestination(string artistPath, IEnumerable<ImportDecision<LocalTrack>> tracks)
+        {
+            return tracks.SelectMany(x => x.Item.Tracks)
+                .Select(x => _diskProvider.GetParentFolder(x.TrackFile.Value.Path))
+                .Where(x => artistPath.IsParentPath(x))
+                .GroupBy(x => x)
+                .OrderByDescending(x => x.Count())
+                .FirstOrDefault()?.Key;
+        }
+
+        private static string[] SplitPath(string relativePath)
+        {
+            return relativePath.Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries);
         }
 
         private List<TrackFile> GetTrackFiles(int artistId)
@@ -324,46 +411,6 @@ namespace NzbDrone.Core.Extras
                 .Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)
                     .Select(e => e.Trim(' ', '.'))
                     .ToList();
-        }
-
-        private string GetCommonParent(IEnumerable<string> paths)
-        {
-            if (paths.Count() == 1)
-            {
-                return paths.Single();
-            }
-
-            var parentDirs = paths.GroupBy(p => _diskProvider.GetParentFolder(p));
-            if (parentDirs.Count() == 1)
-            {
-                return parentDirs.Single().Key;
-            }
-
-            // search depth limited to 1+1, parent of parent:
-            var parentOfParent = parentDirs.Select(d => _diskProvider.GetParentFolder(d.Key)).GroupBy(i => i);
-            if (parentOfParent.Count() == 1)
-            {
-                return parentOfParent.Single().Key;
-            }
-
-            // Look for shortest path and check if this is the parent dir:
-            var ordered = parentDirs.OrderBy(x => x.Key.Length);
-
-            var commonParent = ordered.First().Key;
-            foreach (var childDir in ordered.Skip(1))
-            {
-                try
-                {
-                    _ = commonParent.GetRelativePath(childDir.Key);
-                }
-                catch (NotParentException ex)
-                {
-                    throw new ArgumentException(
-                        $"Unable to find common parent: child path not under parent candidate '{commonParent}'", nameof(paths), ex);
-                }
-            }
-
-            return commonParent;
         }
     }
 }

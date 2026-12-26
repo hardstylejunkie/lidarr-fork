@@ -10,6 +10,9 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
         public ImportDecision<LocalTrack> ImportDecision { get; private set; }
         public List<string> Errors { get; private set; }
 
+        // homelab fork: imported, but artwork, logs or lyrics were not. The download still has them and must not be deleted.
+        public string ExtrasError { get; set; }
+
         public ImportResultType Result
         {
             get

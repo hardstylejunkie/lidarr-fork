@@ -36,6 +36,17 @@ namespace NzbDrone.Core.Test.CustomFormats
             };
         }
 
+        [TestCase("01-Linkin_Park-In_The_End.flac")]
+        [TestCase("01-Artist-Intro.flac")]
+        public void should_not_take_a_word_of_the_track_name_for_a_release_group(string name)
+        {
+            var format = new CustomFormat("Has Release Group", new ReleaseGroupSpecification { Value = @".+" });
+            GivenFormats(format);
+            var f = DiskScannedFile("/music/Artist/Artist - Album (2000) [WEB][FLAC]-NoRlsGroup/01 - Intro.flac");
+            f.OriginalFilePath = name;
+            Subject.ParseCustomFormat(f, _artist).Should().BeEmpty();
+        }
+
         [Test]
         public void should_parse_release_group_from_album_folder_when_scene_name_is_missing()
         {

@@ -3,11 +3,13 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using FizzWare.NBuilder;
+using FluentAssertions;
 using Moq;
 using NUnit.Framework;
 using NzbDrone.Common.Disk;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Core.CustomFormats;
+using NzbDrone.Core.Download;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.MediaFiles.Events;
 using NzbDrone.Core.Messaging.Events;
@@ -119,6 +121,66 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackFileMovingServiceTests
             Mocker.GetMock<IEventAggregator>()
                   .Verify(s => s.PublishEvent<TrackFolderCreatedEvent>(It.Is<TrackFolderCreatedEvent>(p =>
                       p.ArtistFolder.IsNotNullOrWhiteSpace())), Times.Never());
+        }
+
+        private string GivenComputedPath(params string[] parts)
+        {
+            var path = Path.Combine(new[] { _artist.Path }.Concat(parts).ToArray());
+
+            Mocker.GetMock<IBuildFileNames>()
+                .Setup(s => s.BuildTrackFilePath(It.IsAny<List<Track>>(), It.IsAny<Artist>(), It.IsAny<Album>(), It.IsAny<TrackFile>(), It.IsAny<string>(), It.IsAny<NamingConfig>(), It.IsAny<List<CustomFormat>>()))
+                .Returns(path);
+
+            Mocker.GetMock<IImportScript>()
+                .Setup(s => s.TryImport(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<LocalTrack>(), It.IsAny<TrackFile>(), It.IsAny<TransferMode>(), It.IsAny<DownloadClientItem>()))
+                .Returns(ScriptImportDecision.DeferMove);
+
+            return path;
+        }
+
+        [Test]
+        public void should_move_into_the_folder_the_album_keeps()
+        {
+            GivenComputedPath("Album [WEB][FLAC 16bit]", "CD 02", "File Name.mp3");
+            var expected = Path.Combine(_artist.Path, "Album [WEB][FLAC 24bit]", "File Name.mp3");
+            Mocker.GetMock<IDiskProvider>().Setup(s => s.FileExists(expected)).Returns(false);
+            _localtrack.KeptAlbumFolder = new AlbumFolder { Name = "Album [WEB][FLAC 24bit]", Flat = true };
+            var source = _trackFile.Path;
+
+            Subject.MoveTrackFile(_trackFile, _localtrack);
+
+            Mocker.GetMock<IDiskTransferService>()
+                .Verify(v => v.TransferFile(source, expected, TransferMode.Move, false), Times.Once());
+            _trackFile.Path.Should().Be(expected);
+        }
+
+        [Test]
+        public void should_keep_the_disc_subfolder_when_the_flat_name_is_taken()
+        {
+            GivenComputedPath("Album [WEB][FLAC 16bit]", "CD 02", "File Name.mp3");
+            var flat = Path.Combine(_artist.Path, "Album [WEB][FLAC 24bit]", "File Name.mp3");
+            var expected = Path.Combine(_artist.Path, "Album [WEB][FLAC 24bit]", "CD 02", "File Name.mp3");
+            Mocker.GetMock<IDiskProvider>().Setup(s => s.FileExists(flat)).Returns(true);
+            Mocker.GetMock<IDiskProvider>().Setup(s => s.FileExists(expected)).Returns(false);
+            _localtrack.KeptAlbumFolder = new AlbumFolder { Name = "Album [WEB][FLAC 24bit]", Flat = true };
+            var source = _trackFile.Path;
+
+            Subject.MoveTrackFile(_trackFile, _localtrack);
+
+            Mocker.GetMock<IDiskTransferService>()
+                .Verify(v => v.TransferFile(source, expected, TransferMode.Move, false), Times.Once());
+        }
+
+        [Test]
+        public void should_use_the_computed_path_without_a_kept_folder()
+        {
+            var computed = GivenComputedPath("Album [WEB][FLAC 16bit]", "File Name.mp3");
+            var source = _trackFile.Path;
+
+            Subject.MoveTrackFile(_trackFile, _localtrack);
+
+            Mocker.GetMock<IDiskTransferService>()
+                .Verify(v => v.TransferFile(source, computed, TransferMode.Move, false), Times.Once());
         }
     }
 }
